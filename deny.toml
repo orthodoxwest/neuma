@@ -31,8 +31,11 @@ exceptions = [
     { crate = "uniffi_internal_macros", allow = ["MPL-2.0"] },
     { crate = "uniffi_macros", allow = ["MPL-2.0"] },
     { crate = "uniffi_meta", allow = ["MPL-2.0"] },
+    { crate = "uniffi_parse_rs", allow = ["MPL-2.0"] },
     { crate = "uniffi_pipeline", allow = ["MPL-2.0"] },
     { crate = "uniffi_udl", allow = ["MPL-2.0"] },
+    # UniFFI 0.33's bindgen reads its target triple with target-lexicon (Wasmtime's licence).
+    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
 ]
 
 [bans]

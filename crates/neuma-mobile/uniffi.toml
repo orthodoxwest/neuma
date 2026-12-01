@@ -1,5 +1,8 @@
 [bindings.kotlin]
 package_name = "org.orthodoxwest.neuma"
+# Bindings that run on Android 8 (API 26–27), which lacks Java 9's reachabilityFence and
+# Cleaner: UniFFI 0.33 calls reachabilityFence on every object call unless this is set.
+java_8_compatible = true
 
 [bindings.swift]
 module_name = "Neuma"

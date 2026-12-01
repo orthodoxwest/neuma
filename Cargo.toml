@@ -21,7 +21,7 @@ neuma-book = { path = "crates/neuma-book", version = "0.1.0" }
 neuma-tones = { path = "crates/neuma-tones", version = "0.1.0", default-features = false }
 rustybuzz = "0.20"
 sha2 = "0.10"
-uniffi = "0.32"
+uniffi = "0.33"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
