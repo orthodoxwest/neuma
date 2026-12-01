@@ -1,6 +1,6 @@
 # neuma for iOS and Android
 
-UniFFI bindings for neuma (namespace `neuma`, UniFFI 0.32). A `Chant` engraves a score
+UniFFI bindings for neuma (namespace `neuma`, UniFFI 0.33). A `Chant` engraves a score
 once, and `update(src)` engraves it again after an edit, reusing what didn't change.
 `layout(width, options)` returns a `ChantLayout`: `page()` holds what to draw (glyphs,
 rectangles and text), `timeline(weights)` the playback timeline (a `ChantTimeline`), and
