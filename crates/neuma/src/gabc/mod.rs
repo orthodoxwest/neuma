@@ -4,7 +4,7 @@
 mod lyric;
 mod notes;
 mod reparse;
-mod tex;
+pub(crate) mod tex;
 mod write;
 
 pub(crate) use reparse::{Diff, common_prefix, common_suffix, reparse};

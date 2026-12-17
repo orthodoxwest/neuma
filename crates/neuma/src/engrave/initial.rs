@@ -377,29 +377,10 @@ pub(crate) fn annotations(header: &Header) -> Vec<String> {
     vec![line]
 }
 
-/// Plain text from a header value that may hold TeX: commands and braces are dropped.
+/// Plain text from a header value, interpreting the same TeX as verbatim lyrics.
 pub(crate) fn strip_tex(value: &str) -> String {
-    let mut out = String::new();
-    let mut chars = value.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                // A control word, or a control symbol such as `\&`, which keeps its character.
-                if chars.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
-                    while chars.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
-                        chars.next();
-                    }
-                    if chars.peek() == Some(&' ') {
-                        chars.next();
-                    }
-                } else if let Some(s) = chars.next() {
-                    out.push(s);
-                }
-            }
-            '{' | '}' => {}
-            _ => out.push(c),
-        }
-    }
+    let (chars, _) = crate::gabc::tex::text(value, crate::score::TextStyle::REGULAR);
+    let out: String = chars.into_iter().map(|(c, _, _)| c).collect();
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -509,6 +490,15 @@ mod tests {
         // A Church Slavonic titlo is drawn over its letter, not beside it.
         assert_eq!(advance("Г\u{0483}", missing), 0.5);
         assert_eq!(advance("Ж", |_| 0.7), 0.7);
+    }
+
+    #[test]
+    fn annotations_and_summary_read_tex_commands() {
+        let src = "name: \\'Echos \\ae{} \\oe;\nannotation: \\textcolor{red}{Ant.};\n%%\n(c4) A(g)";
+        assert_eq!(annotations(&parse(src).score.header), ["Ant."]);
+        let summary = crate::summarize(src);
+        assert_eq!(summary.name.as_deref(), Some("Échos æ œ"));
+        assert_eq!(summary.annotations, ["Ant."]);
     }
 
     #[test]

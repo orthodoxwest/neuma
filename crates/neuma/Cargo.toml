@@ -29,5 +29,9 @@ font-garamond12 = []
 [package.metadata.docs.rs]
 all-features = true
 
+[[example]]
+name = "corpus"
+required-features = ["font-google", "svg"]
+
 [lints]
 workspace = true

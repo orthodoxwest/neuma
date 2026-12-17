@@ -1,3 +1,5 @@
+#![cfg(feature = "font-google")]
+
 //! How lines are made up: which get a staff, where the initial goes, and what stays inside
 //! the page.
 
@@ -130,6 +132,7 @@ fn lines_start_with_a_bar_only_when_nothing_else_will_do() {
     }
     let expected = [
         ("psalm-134.gabc", 180, 1),
+        ("long-melisma.gabc", 200, 1),
         ("long-melisma.gabc", 220, 1),
         ("long-melisma.gabc", 240, 1),
     ];

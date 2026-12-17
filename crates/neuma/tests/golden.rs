@@ -1,3 +1,5 @@
+#![cfg(feature = "font-google")]
+
 //! Golden snapshots: each reference score (`tests/golden`, `tests/corpus` and the Compline
 //! example) is engraved with the built-in metrics, laid out at two widths, and its display
 //! list written as text to `tests/golden/snapshots/<name>.txt`, so a change to the engraving

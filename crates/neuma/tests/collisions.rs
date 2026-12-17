@@ -1,3 +1,5 @@
+#![cfg(feature = "font-google")]
+
 //! Nothing collides: no note, stem or ledger line over a lyric's letters, and no ink off the
 //! page. Letters are boxed by their advances and a height per kind of letter, which is
 //! cruder than their outlines (`crates/neuma-metrics/examples/collisions.rs` uses those, over

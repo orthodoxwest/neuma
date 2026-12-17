@@ -12,7 +12,7 @@ pub(super) type TexChar = (char, TextStyle, bool);
 
 /// The text `inner` prints, starting in `style`, and the first command it couldn't follow
 /// (whose text, if any, is kept).
-pub(super) fn text(inner: &str, style: TextStyle) -> (Vec<TexChar>, Option<String>) {
+pub(crate) fn text(inner: &str, style: TextStyle) -> (Vec<TexChar>, Option<String>) {
     let mut p = Parser {
         chars: inner.chars().collect(),
         i: 0,

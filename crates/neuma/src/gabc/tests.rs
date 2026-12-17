@@ -232,6 +232,7 @@ fn strip_spans(mut s: Score) -> Score {
 fn round_trip() {
     let srcs = [
         "name: Psalm;\nmode: 8;\n%%\n(c4) BE(e)HOLD(fgh) now,(h.) (,) praise(h) the(h) Lord(h.) (;) Lord.(hgfe.) (::)\n",
+        "(c4) c<sp>ae</sp>li(g) qu<sp>ae</sp>(h) <sp>OE</sp><sp>'AE</sp>{<sp>'OE</sp>}(g) <e><sp>oe</sp></e>(g) <sp>-</sp>(h)",
         "(c4) <e>A</e>(g) <sp>A/</sp>(h) <e>Aj</e>(g)\n",
         "\u{feff}name: a; b;;\n%%\n(c4) A(g)\n",
         "(cb3) <i>Al</i>(g_'1)le(hv.0)<sp>V/</sp> lu{i}a(i//j/0k!l/[1.5]m) $(x$)(gx g+ z0 Z- [nocustos]) <e>j</e>(Gw -f~ go1 gr gsss hvv.) <nlba>A(g)men(:?)</nlba> <eu>e(g)u(h)</eu>(::)\n",
@@ -240,6 +241,7 @@ fn round_trip() {
         let first = parse(src);
         let written = first.score.to_gabc();
         let second = parse(&written);
+        assert_eq!(second.score.to_gabc(), written);
         assert_eq!(strip_spans(first.score), strip_spans(second.score), "\n{written}");
     }
 }

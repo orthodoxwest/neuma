@@ -3,11 +3,11 @@ alias [english] to [en];
 alias [English] to [en];
 alias [eng] to [en];
 language [en];
-vowel aàáâAÀÁÂ;
+vowel aàáâäAÀÁÂÄ;
 vowel eèéêëEÈÉÊË;
-vowel iìíîIÌÍÎ;
-vowel oòóôOÒÓÔ;
-vowel uùúûUÙÚÛ;
+vowel iìíîïIÌÍÎÏ;
+vowel oòóôöOÒÓÔÖ;
+vowel uùúûüUÙÚÛÜ;
 vowel yỳýYỲÝ;
 vowel æǽÆǼœŒ;
 # "qu" and "gu" before a vowel, and a leading y, are consonants: queen, guest, yes.

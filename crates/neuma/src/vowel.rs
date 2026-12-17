@@ -25,15 +25,17 @@ impl VowelRules {
     /// The shipped rules for `language` (a code or alias, as in the `language:` header), or
     /// `None` if neuma has none. Callers fall back to Latin, as Gregorio does.
     pub fn builtin(language: &str) -> Option<VowelRules> {
+        let language = language.split('-').next()?;
         // Read once per language: every score without its own rules engraves with these.
         static READ: std::sync::Mutex<Vec<(String, Option<VowelRules>)>> = std::sync::Mutex::new(Vec::new());
         let mut read = READ.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((_, rules)) = read.iter().find(|(l, _)| l == language) {
+        if let Some((_, rules)) = read.iter().find(|(l, _)| l.eq_ignore_ascii_case(language)) {
             return rules.clone();
         }
-        let rules = [LATIN, ENGLISH].iter().find_map(|f| VowelRules::parse(f, language));
+        let language = language.to_ascii_lowercase();
+        let rules = [LATIN, ENGLISH].iter().find_map(|f| VowelRules::parse(f, &language));
         if read.len() < 16 {
-            read.push((language.to_string(), rules.clone()));
+            read.push((language, rules.clone()));
         }
         rules
     }
@@ -72,7 +74,8 @@ impl VowelRules {
             if let Some(p) = self
                 .prefixes
                 .iter()
-                .find(|p| matches(i, p) && chars.get(i + p.len()).is_some_and(|c| is_vowel(*c)))
+                .filter(|p| matches(i, p) && chars.get(i + p.len()).is_some_and(|c| is_vowel(*c)))
+                .max_by_key(|p| p.len())
             {
                 // A prefix is consonantal only when a vowel follows it.
                 let start = i + p.len();
@@ -189,6 +192,27 @@ mod tests {
     fn nucleus(rules: &VowelRules, s: &str) -> String {
         let chars: Vec<char> = s.chars().collect();
         rules.nucleus(&chars).map(|r| chars[r].iter().collect()).unwrap_or_default()
+    }
+
+    #[test]
+    fn builtins_use_the_primary_language_without_case() {
+        for tag in ["EN", "en-US", "ENGLISH", "eng-GB"] {
+            let rules = VowelRules::builtin(tag).unwrap();
+            assert_eq!(rules.language, "en");
+            for c in "äïöüÄÏÖÜ".chars() {
+                assert_eq!(rules.nucleus(&[c]), Some(0..1));
+            }
+        }
+        for tag in ["LATIN", "la-VA"] {
+            assert_eq!(VowelRules::builtin(tag), Some(VowelRules::latin()));
+        }
+    }
+
+    #[test]
+    fn longest_prefix_followed_by_a_vowel_wins() {
+        let rules = VowelRules::parse("language [test]; vowel au; prefix q qu;", "test").unwrap();
+        assert_eq!(nucleus(&rules, "qua"), "a");
+        assert_eq!(nucleus(&rules, "qu"), "u");
     }
 
     #[test]

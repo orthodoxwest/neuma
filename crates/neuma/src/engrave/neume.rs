@@ -249,6 +249,14 @@ impl Splitter<'_> {
     fn step(&mut self, state: St) -> St {
         let c = self.cur as usize;
         let cur = self.notes[c].clone();
+        // A hollow punctum has its own glyph, with no compound form.
+        if cur.cavum {
+            return if state == St::Unknown {
+                self.create(Kind::Punctum, true, true)
+            } else {
+                self.create(state.kind(), false, true)
+            };
+        }
         let prev = if c > 0 { Some(self.notes[c - 1].clone()) } else { None };
         let Some(prev) = prev.filter(|_| state != St::Unknown) else {
             return if virga(&cur) {
@@ -259,8 +267,6 @@ impl Splitter<'_> {
                 St::Oriscus
             } else if inclinatum(&cur) {
                 St::Inclinata
-            } else if cur.cavum {
-                self.create(Kind::Punctum, true, true)
             } else {
                 St::Punctum
             };
@@ -305,10 +311,12 @@ impl Splitter<'_> {
                 s
             }
             St::Podatus => {
-                if up {
+                if up && (plain(&cur) || virga(&cur)) {
                     if oriscus(&prev) { St::Salicus } else { St::Scandicus }
-                } else if down {
-                    if inclinatum(&cur) { St::PesSubpunctis } else { St::Torculus }
+                } else if down && inclinatum(&cur) {
+                    St::PesSubpunctis
+                } else if down && plain(&cur) {
+                    St::Torculus
                 } else {
                     self.create(Kind::Podatus, false, true)
                 }
@@ -1136,7 +1144,7 @@ pub(crate) fn build(kind: Kind, notes: &[Note], next_position: Option<i8>, note_
             let fourth = &n[3];
             let fg = if small(fourth) {
                 G::TerminatingAscLiquescent
-            } else if n[2].liquescent == Liquescent::Diminished {
+            } else if fourth.liquescent == Liquescent::Diminished {
                 G::PunctumQuadratumDesLiquescent
             } else {
                 G::PodatusUpper
@@ -1358,15 +1366,6 @@ pub(crate) fn add_markings(built: &mut Built, kind: Kind, notes: &[Note], note_b
     let episemata = episema_placements(kind, notes);
     let morae = mora_placements(kind, notes);
     let heads = built.heads.clone();
-    let ledger = |p: i8| -> Option<i8> {
-        if p >= 5 {
-            Some(5)
-        } else if p <= -5 {
-            Some(-5)
-        } else {
-            None
-        }
-    };
     let mut bars: Vec<Bar> = Vec::new();
     for (hi, h) in heads.iter().enumerate() {
         let note = &notes[h.index];
@@ -1374,8 +1373,7 @@ pub(crate) fn add_markings(built: &mut Built, kind: Kind, notes: &[Note], note_b
         // Horizontal episema.
         if note.episema.is_some() {
             let below = episemata[h.index] == Placement::Below;
-            let lp = ledger(h.position);
-            let y = episema_y(h, below, lp);
+            let y = episema_y(h, below);
             let (mut x, mut w) = match h.glyph {
                 Some(G::Porrectus1 | G::Porrectus2 | G::Porrectus3 | G::Porrectus4) => (h.x, 1.0),
                 None => (h.x - 1.0, 1.0),
@@ -1399,7 +1397,7 @@ pub(crate) fn add_markings(built: &mut Built, kind: Kind, notes: &[Note], note_b
             let above = p == Placement::Above;
             let sp = h.position + if above { 1 } else { -1 };
             let epi_same = note.episema.is_some() && (episemata[h.index] == Placement::Above) == above;
-            let line_hit = odd(sp) && (sp.abs() < 4 || ledger(h.position) == Some(sp));
+            let line_hit = odd(sp) && line_reaches(h.position, sp);
             let mut extra = 0.0;
             if h.glyph == Some(G::PunctumInclinatum) && !line_hit && !epi_same {
                 extra = ICTUS_PAST_INCLINATUM;
@@ -1627,11 +1625,15 @@ pub(crate) fn clear_ledgers(pieces: &mut [Piece]) {
     }
 }
 
+/// Whether the line at an odd staff position is on the staff or among this head's ledgers.
+fn line_reaches(head: i8, line: i8) -> bool {
+    (head.min(-3)..=head.max(3)).contains(&line)
+}
+
 /// exsurge's episema height: centered between the note and the next line when there's room,
 /// otherwise a third of the way between lines, never on a line.
-fn episema_y(h: &Head, below: bool, ledger: Option<i8>) -> f32 {
+fn episema_y(h: &Head, below: bool) -> f32 {
     let gap = 0.25;
-    let on_ledger = |step: f32| ledger.is_some_and(|lp| -(lp as f32) == step);
     if below {
         let mut y = h.bottom + gap;
         if h.glyph.is_none() {
@@ -1643,7 +1645,7 @@ fn episema_y(h: &Head, below: bool, ledger: Option<i8>) -> f32 {
         } else {
             step = ((1.5 * y - 0.5).ceil() * 2.0 + 1.0) / 3.0;
             if step.abs() % 2.0 == 1.0 {
-                step += if step.abs() < 4.0 || on_ledger(step) {
+                step += if line_reaches(h.position, -step as i8) {
                     2.0 / 3.0
                 } else {
                     1.0 / 3.0
@@ -1659,7 +1661,7 @@ fn episema_y(h: &Head, below: bool, ledger: Option<i8>) -> f32 {
         } else {
             step = ((1.5 * y - 0.5).floor() * 2.0 + 1.0) / 3.0;
             if step.abs() % 2.0 == 1.0 {
-                step -= if step.abs() < 4.0 || on_ledger(step) {
+                step -= if line_reaches(h.position, -step as i8) {
                     2.0 / 3.0
                 } else {
                     1.0 / 3.0
@@ -1697,6 +1699,9 @@ mod tests {
         assert_eq!(kinds("hghg"), [PorrectusFlexus]);
         assert_eq!(kinds("ghi"), [Scandicus]);
         assert_eq!(kinds("ghih"), [ScandicusFlexus]);
+        assert_eq!(kinds("fghv"), [Scandicus]);
+        assert_eq!(kinds("fghvg"), [ScandicusFlexus]);
+        assert_eq!(kinds("fghvGF"), [Podatus, Climacus]);
         assert_eq!(kinds("hvGF"), [Climacus]);
         assert_eq!(kinds("ghGF"), [PesSubpunctis]);
         assert_eq!(kinds("gvhv"), [Virga, Virga]);
