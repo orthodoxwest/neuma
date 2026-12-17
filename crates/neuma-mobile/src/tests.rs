@@ -44,6 +44,29 @@ fn lays_out_with_stable_ids() {
 }
 
 #[test]
+fn initial_style_applies_unless_the_height_is_explicit() {
+    let initial_size = |header, opts| {
+        let c = Chant::new(format!("initial-style: {header};\n%%\n(c4) A(g) (z) B(h)"), opts);
+        c.layout(600.0, options()).page().items.into_iter().find_map(|item| match item {
+            Item::Text {
+                role: TextRole::Initial,
+                size,
+                ..
+            } => Some(size),
+            Item::Glyph { .. } | Item::Rect { .. } | Item::Text { .. } => None,
+        })
+    };
+    let one = || ChantOptions {
+        initial: 1,
+        ..ChantOptions::default()
+    };
+    assert_eq!(initial_size(0, ChantOptions::default()), None);
+    let explicit = initial_size(0, one()).unwrap();
+    assert_eq!(initial_size(2, one()), Some(explicit));
+    assert!(initial_size(2, ChantOptions::default()).unwrap() > explicit);
+}
+
+#[test]
 fn mode_case_and_first_staff_top() {
     let c = chant(KYRIE);
     let annotation = |page: Page| {
@@ -271,7 +294,7 @@ fn record_defaults_match_the_engine() {
     assert_eq!(
         ChantOptions::default(),
         ChantOptions {
-            initial: 1,
+            initial: i32::MAX,
             annotation: true,
             lyric_size: 2.45,
             font: None,

@@ -56,6 +56,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn undertie_has_a_nonzero_advance_even_with_a_fallback_face() {
+        use crate::{TextMeasure, score::TextStyle};
+        for font in [LyricFont::Google, LyricFont::Garamond12] {
+            let advance = font.metrics().advance("‿", TextStyle::REGULAR);
+            assert!(advance.is_finite() && advance > 0.0);
+        }
+    }
+
+    #[test]
     fn built_in_tables_parse() {
         for font in [LyricFont::Google, LyricFont::Garamond12] {
             assert!(MetricsTable::from_bytes(font.metrics_bytes()).is_ok(), "{font:?}");

@@ -50,6 +50,19 @@ fn note_signs() {
 }
 
 #[test]
+fn a_second_mora_has_its_own_placement() {
+    for (dots, first, second) in [
+        (".0.", Some(Placement::Below), Placement::Auto),
+        ("..", None, Placement::Auto),
+        ("..0", None, Placement::Below),
+    ] {
+        let figures = notes(&format!("(g{dots})"));
+        let Figure::Note(n) = &figures[0] else { panic!() };
+        assert_eq!((n.morae, n.first_mora, n.mora_placement), (2, first, second), "{dots}");
+    }
+}
+
+#[test]
 fn repeated_strophae_and_virgae() {
     let f = notes("(gsss hvv.)");
     let ns: Vec<&Note> = f
@@ -231,6 +244,9 @@ fn strip_spans(mut s: Score) -> Score {
 #[test]
 fn round_trip() {
     let srcs = [
+        "(c4) <alt>a</alt><alt>b</alt>x(g)",
+        "(c4) <alt>a<i>b</i></alt><alt><i>c</i>d</alt>x(g)",
+        "(c4) <alt><i>versus</i> (2)</alt>Te~a$~(g@h/@[fgh]/g_03_15.0.1/h_1_0.1.0) b(gx?g/gy?g/g#?g/gqh/gWi/gO1)",
         "name: Psalm;\nmode: 8;\n%%\n(c4) BE(e)HOLD(fgh) now,(h.) (,) praise(h) the(h) Lord(h.) (;) Lord.(hgfe.) (::)\n",
         "(c4) c<sp>ae</sp>li(g) qu<sp>ae</sp>(h) <sp>OE</sp><sp>'AE</sp>{<sp>'OE</sp>}(g) <e><sp>oe</sp></e>(g) <sp>-</sp>(h)",
         "(c4) <e>A</e>(g) <sp>A/</sp>(h) <e>Aj</e>(g)\n",
@@ -244,6 +260,38 @@ fn round_trip() {
         assert_eq!(second.score.to_gabc(), written);
         assert_eq!(strip_spans(first.score), strip_spans(second.score), "\n{written}");
     }
+}
+
+#[test]
+fn ties_and_annotations_are_separate_from_literal_tildes() {
+    let p = parse("(c4) <alt><i>2.</i> Verse</alt>te~a$~(@[fgh]i@j)");
+    assert!(p.diagnostics.is_empty(), "{:?}", p.diagnostics);
+    let syl = &p.score.syllables[1];
+    assert_eq!(syl.text.plain(), "te‿a~");
+    assert_eq!(syl.alt.plain(), "2. Verse");
+    assert!(syl.alt.runs[0].style.italic && !syl.text.runs[0].style.italic);
+    assert!(p.score.to_gabc().contains("te~a$~"));
+    let joins: Vec<_> = syl
+        .notation
+        .iter()
+        .filter_map(|f| match f {
+            Figure::Note(n) => Some(n.fused),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(joins, [false, true, true, false, true]);
+    assert!(parse("(c4) <eu>e(g)u(h)</eu>").diagnostics.is_empty());
+}
+
+#[test]
+fn euouae_can_close_with_other_tags_after_the_last_notes() {
+    for src in ["(c4) <eu><i>e(g)u(h)</i></eu>", "(c4) <nlba><eu>e(g)u(h)</eu></nlba>"] {
+        let p = parse(src);
+        assert!(p.diagnostics.is_empty(), "{src}: {:?}", p.diagnostics);
+    }
+    let p = parse("(c4) <eu><i>e(g)</i></eu> left");
+    assert_eq!(p.diagnostics.len(), 1);
+    assert_eq!(p.diagnostics[0].code, "gabc::trailing-text");
 }
 
 #[test]
@@ -305,6 +353,7 @@ fn parentheses_in_verbatim_and_alt_text_are_lyric() {
     let p = parse("(c4) A<alt>(octava)</alt>(g) B(h)\n");
     assert_eq!(p.score.syllables.len(), 3);
     assert_eq!(p.score.syllables[1].text.plain(), "A");
+    assert_eq!(p.score.syllables[1].alt.plain(), "(octava)");
     // An unclosed tag doesn't swallow the rest of the score.
     let p = parse("(c4) A<v>(g) B(h)\n");
     assert_eq!(p.score.syllables.len(), 3);

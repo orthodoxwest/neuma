@@ -40,8 +40,6 @@ engine renders what it can and says what it did.
 | `gabc::unknown-special` | warning | the text inside `<sp>` | | `<sp>…</sp>` names no known character. |
 | `gabc::verbatim-dropped` | warning | the `<v>` element | | Verbatim TeX holds a command neuma doesn't run (spacing such as `\hspace`, or one it doesn't know); the text in and around it is kept. The common style and colour commands (`\textit`, `\textcolor`), accents (`\'a`) and symbols (`\ae`, `\P`) are followed and give no warning. |
 | `gabc::translation-ignored` | info | the `[…]` | | Translation text isn't drawn yet. |
-| `gabc::above-lines-text` | info | the `<alt>` element | | Above-lines text isn't drawn yet. |
-| `gabc::lyric-tie` | info | the `~` | | Lyric ties are drawn as a space. |
 | `gabc::teletype` | info | the tag | | Teletype text is set in the lyric face. |
 | `gabc::unknown-notation` | warning | the character | | A character that isn't GABC notation is skipped. |
 | `gabc::pitch-range` | warning | the note | | A pitch above a four-line staff. |
@@ -50,7 +48,6 @@ engine renders what it can and says what it did.
 | `gabc::bad-space` | warning | the space | | `/[…]` without a number is a small space. |
 | `gabc::bar-sign` | warning | the sign | | Signs on bars are skipped. |
 | `gabc::dominican-bar` | warning | the bar | | `;7` and `;8` have no line on a four-line staff; drawn above it. |
-| `gabc::fusion` | info | the fusion | | Neume fusion is drawn unfused. |
 | `gabc::zero-width` | info | the `{…}` | | Notes in `{…}` take their own width. Reported once per score. |
 | `gabc::lined-note` | warning | the note | | Notes surrounded by lines are drawn without the lines. |
 | `gabc::linea` | warning | the note | | The linea is drawn as a punctum. |
@@ -94,5 +91,8 @@ Spans count bytes of the psalm text.
 
 ## Retired codes
 
+- `gabc::above-lines-text` — Above-lines text is drawn above the staff.
+- `gabc::lyric-tie` — Lyric ties use an undertie.
+- `gabc::fusion` — Fused notes are joined.
 - `engrave::final-break`: was to say a line break at the end of the score is dropped, but
   no score could reach it; a break written last applies to the segment before it, as anywhere.

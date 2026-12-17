@@ -77,7 +77,7 @@ export type LyricFont = "google" | "eb-garamond-12" | "custom";
 
 /** How a chant is engraved. */
 export interface ChantOptions {
-  /** Drop-cap height in staves: 0 for none; default 1. */
+  /** Drop-cap height in staves, 0 for none. Defaults to the score's initial-style or 1. */
   initial?: Opt<number>;
   /** Show the annotation (or mode) above the initial; default true. */
   annotation?: Opt<boolean>;

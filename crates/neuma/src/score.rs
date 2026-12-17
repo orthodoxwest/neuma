@@ -86,6 +86,8 @@ impl Score {
 pub struct Syllable {
     /// The syllable's text, empty for a clef or bar on its own.
     pub text: Lyric,
+    /// Styled text above the staff (`<alt>`), separate from the sung text.
+    pub alt: Lyric,
     /// Whether this syllable starts a new word (the source had a space before it).
     pub word_start: bool,
     /// What is in the syllable's parentheses: notes, clefs, bars, spaces and the rest.
@@ -326,6 +328,17 @@ impl Clef {
         2 * self.line as i8 - 5
     }
 
+    /// Staff position of do, also the origin for diatonic pitch conversion.
+    pub(crate) fn do_position(&self) -> i8 {
+        self.position() - if self.kind == ClefKind::Fa { 3 } else { 0 }
+    }
+
+    /// Staff position of C4 for carrying a pitch across clefs. The F clef
+    /// marks F3, four diatonic steps below C4.
+    pub(crate) fn c4_position(&self) -> StaffPosition {
+        self.position() + if self.kind == ClefKind::Fa { 4 } else { 0 }
+    }
+
     /// Diatonic steps from the clef's reference note (do or fa) to `position`, counting
     /// upward.
     #[must_use]
@@ -398,6 +411,8 @@ pub struct Note {
     pub cavum: bool,
     /// Quadratum (`q`, `W`): a square form of the pes or quilisma.
     pub quadratum: bool,
+    /// Join to the preceding note without a gap (`@` or inside `@[…]`).
+    pub fused: bool,
     /// Inclinatum lean (`G0` `G1` `G2`); `None` means automatic.
     pub lean: Option<u8>,
     /// Oriscus orientation (`o0` down, `o1` up); `None` means automatic.
@@ -406,8 +421,12 @@ pub struct Note {
     pub morae: u8,
     /// Where its morae go.
     pub mora_placement: Placement,
+    /// Independent placement of the first dot in a split double mora (`.0.1`).
+    pub first_mora: Option<Placement>,
     /// A horizontal episema (`_`).
     pub episema: Option<Episema>,
+    /// A second horizontal episema on the opposite side (`_0_1`).
+    pub other_episema: Option<Episema>,
     /// A vertical episema, the ictus (`'`), and where it goes.
     pub ictus: Option<Placement>,
     /// A sign above the staff: `r1` an acute accent, `r2` a grave accent, `r3` a circle, `r4`
@@ -429,11 +448,14 @@ impl Note {
             initio_debilis: false,
             cavum: false,
             quadratum: false,
+            fused: false,
             lean: None,
             orientation: None,
             morae: 0,
             mora_placement: Placement::Auto,
+            first_mora: None,
             episema: None,
+            other_episema: None,
             ictus: None,
             above_sign: None,
             span,

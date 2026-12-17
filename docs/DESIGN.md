@@ -216,7 +216,7 @@ treatments:
 
 - **Drawn**, as GregorioTeX draws it, give or take spacing.
 - **Accepted** with an `info` diagnostic: it changes nothing visible, or only TeX output,
-  or is drawn approximately (a fusion drawn unfused, a lyric tie drawn as a space).
+  or is drawn approximately.
 - **Unsupported** with a `warning`, then recovery: what can be drawn is drawn, such as the
   bare pitches of a construct as puncta.
 
@@ -233,8 +233,11 @@ GregorioTeX (`\gresetunbreakablesyllablenotes{10}{4}{4}`), a syllable of ten or 
 may also break between its note groups, but not within four notes of either end, and at a
 cost, so a syllable's end is preferred. `z` and `Z` force a break: `z` justifies the line it
 ends and `Z` leaves it ragged, and `+` or `-` forces or suppresses its custos. Only
-`<nlba>` regions and `!` before a space forbid a break. A line that can't end within the
-width ends at its last forbidden break rather than running past it.
+`<nlba>` and `<eu>` regions and `!` before a space forbid a break. A line that can't end within the
+width ends at its last forbidden break rather than running past it. The gaps inside
+`<eu>` stay at their natural widths. A line ending just before the block omits its
+custos unless explicitly requested. A mid-line clef change announces the next note
+in the old clef when that pitch fits the staff.
 
 A line seldom starts with a bar. GregorioTeX never breaks before one (`\GreNoBreak` before
 a syllable whose first bar or note is a bar); here such a break costs ten lines' worth of
@@ -327,8 +330,11 @@ glyph definitions, one string per line and the rest (the initial).
   end of a syllable gets `gabc::hyphen-in-syllable`, since it would print twice.
 - **Widths.** A syllable wider than its notes widens its segment; the gaps between words
   and syllables follow GregorioTeX's spacing.
-- **Initials.** With the `initial-style:` header or `StyleOptions::initial`, the first letter
-  becomes a drop cap spanning one to four staves, in a column before the staff, with the
+- **Above-lines text.** Styled `<alt>` text reserves horizontal room with its notes and
+  sits above the highest ink on its line. Lyric `~` prints an undertie (‿).
+- **Initials.** `Initial::Auto` follows `initial-style:` (0, 1 or 2) and defaults to one
+  staff. An explicit `StyleOptions::initial` overrides the header. When enabled, the first
+  letter becomes a drop cap spanning one to four staves in a column before the staff, with the
   `annotation:` headers (or the mode) centered above it. Its size comes from the face's cap
   height, and its ink from small per-letter tables: how far a Q's tail or an accent reaches past the
   letter's box, so the capital clears the staff and the line below. The initial takes the

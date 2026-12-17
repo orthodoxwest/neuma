@@ -51,7 +51,8 @@ fn with_chant<R>(handle: f64, f: impl FnOnce(&mut Chant) -> R) -> Option<R> {
 }
 
 /// The chant's options: `style` 1 for a hyphen between every two syllables, 2 for a last
-/// staff ending at the final bar, 4 for phrase lines, 8 for uppercase mode numerals; `font` 2 for the table
+/// staff ending at the final bar, 4 for phrase lines, 8 for uppercase mode numerals and 16 to follow
+/// the initial-style header. `font` 2 for the table
 /// [`neuma_set_metrics`] set (the built-in one while none is); `initial_scale` and
 /// `initial_margin` and `lyric_drop` as [`ChantOptions::with_initial_scale`],
 /// [`ChantOptions::with_initial_margin`] and [`ChantOptions::with_lyric_drop`] take them.
@@ -67,7 +68,11 @@ fn chant_options(
     lyric_drop: f32,
 ) -> ChantOptions {
     let options = ChantOptions::default()
-        .with_initial(Initial::from_staves(initial.into()))
+        .with_initial(if style & 16 != 0 {
+            Initial::Auto
+        } else {
+            Initial::from_staves(initial.into())
+        })
         .with_annotation(annotation != 0)
         .with_lyric_size(lyric_size)
         .with_hyphens(if style & 1 != 0 {

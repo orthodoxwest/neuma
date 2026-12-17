@@ -1,12 +1,11 @@
-info[gabc::above-lines-text] at 199..212: above-lines text isn't drawn yet
 info[gabc::translation-ignored] at 231..238: translation text isn't drawn yet
 info[text::synthetic-face] at 67..80: no face for this style; measured with the regular face widened 3%
 
 # width 360
-size 360.00 x 234.23, staff space 6.00
+size 360.00 x 253.11, staff space 6.00
 line top 0.00 bottom 73.07 staff 30.89 baseline 68.69
-line top 80.58 bottom 153.65 staff 111.47 baseline 149.27
-line top 161.16 bottom 234.23 staff 192.05 baseline 229.85
+line top 79.07 bottom 172.53 staff 130.35 baseline 168.15
+line top 180.04 bottom 253.11 staff 210.93 baseline 248.73
 staff rect 45.87 12.59 314.13 0.60
 staff rect 45.87 24.59 314.13 0.60
 staff rect 45.87 36.59 314.13 0.60
@@ -34,142 +33,144 @@ Hyphen 66.80 68.69 14.70 "-"
 Hyphen 243.22 68.69 14.70 "-"
 Hyphen 352.40 68.69 14.70 "-"
 custos CustosLong 357.22 24.89
-staff rect 0.00 93.17 360.00 0.60
-staff rect 0.00 105.17 360.00 0.60
-staff rect 0.00 117.17 360.00 0.60
-staff rect 0.00 129.17 360.00 0.60
-clef DoClef 0.00 93.47
-note PunctumQuadratum 18.00 105.47 n9
-Lyric 7.64 149.27 14.70 s10 "ba"
-note PunctumQuadratum 37.13 111.47 n10
-Lyric 34.20 149.27 14.70 s11 "al"
-note PunctumQuadratum 57.14 117.47 n11
-Lyric 48.75 149.27 14.70 s12 "so"
-note PunctumQuadratum 81.43 111.47 n12
-Lyric 68.97 149.27 14.70 s13 "transla"
-note PunctumQuadratum 118.12 117.47 n13
-Lyric 106.26 149.27 14.70 s14 "tion"
-bar rect 131.91 99.47 0.77 24.00
-note PunctumQuadratum 162.04 111.47 n14
-Lyric 138.84 149.27 14.70 s16 "℟":r ". re"
-note PunctumQuadratum 180.92 105.47 n15
-Lyric 164.90 149.27 14.70 s17 "spon"
-note PunctumQuadratum 199.93 111.47 n16
-Lyric 192.32 149.27 14.70 s18 "se"
-note PunctumQuadratum 234.69 105.47 n17
-Lyric 210.99 149.27 14.70 s19 "℣":r ". ver"
-note PunctumQuadratum 255.06 111.47 n18
-Lyric 247.45 149.27 14.70 s20 "se"
-note PunctumQuadratum 280.43 111.47 n19
-Lyric 266.12 149.27 14.70 s21 "cross"
-bar rect 304.60 87.47 0.77 12.00
-Rubric 301.75 149.27 14.70 s22 "†":r
-note PunctumQuadratum 328.70 111.47 n20
-Lyric 316.41 149.27 14.70 s23 "star"
-bar rect 346.85 99.47 0.77 24.00
-Rubric 344.74 149.27 14.70 s24 "*":r
-Hyphen 43.59 149.27 14.70 "-"
-Hyphen 242.29 149.27 14.70 "-"
-custos CustosLong 357.22 117.47
-staff rect 0.00 173.75 360.00 0.60
-staff rect 0.00 185.75 360.00 0.60
-staff rect 0.00 197.75 360.00 0.60
-staff rect 0.00 209.75 360.00 0.60
-clef DoClef 0.00 174.05
-note PunctumQuadratum 18.00 198.05 n21
-Lyric 7.63 229.85 14.70 s25 "dag"
-note PunctumQuadratum 36.59 192.05 n22
-Lyric 27.33 229.85 14.70 s26 "ger"
-bar rect 54.27 168.05 0.77 12.00
-Lyric 51.42 229.85 14.70 s27 "†"
-note PunctumQuadratum 71.93 186.05 n23
-Lyric 64.94 229.85 14.70 s28 "fí"
-note PunctumQuadratum 87.95 192.05 n24
-mora Mora 91.07 192.05 n24
-Lyric 78.39 229.85 14.70 s29 "nis."
-bar rect 105.05 174.05 0.77 36.00
-bar rect 110.38 174.05 0.77 36.00
-Hyphen 74.25 229.85 14.70 "-"
+staff rect 0.00 112.05 360.00 0.60
+staff rect 0.00 124.05 360.00 0.60
+staff rect 0.00 136.05 360.00 0.60
+staff rect 0.00 148.05 360.00 0.60
+clef DoClef 0.00 112.35
+note PunctumQuadratum 18.00 124.35 n9
+Lyric 7.64 168.15 14.70 s10 "ba"
+note PunctumQuadratum 50.92 130.35 n10
+Annotation 36.66 93.18 11.03 s11 "alt text"
+Lyric 47.98 168.15 14.70 s11 "al"
+note PunctumQuadratum 81.85 136.35 n11
+Lyric 73.47 168.15 14.70 s12 "so"
+note PunctumQuadratum 108.67 130.35 n12
+Lyric 96.21 168.15 14.70 s13 "transla"
+note PunctumQuadratum 145.36 136.35 n13
+Lyric 133.50 168.15 14.70 s14 "tion"
+bar rect 161.68 118.35 0.77 24.00
+note PunctumQuadratum 194.33 130.35 n14
+Lyric 171.14 168.15 14.70 s16 "℟":r ". re"
+note PunctumQuadratum 213.21 124.35 n15
+Lyric 197.20 168.15 14.70 s17 "spon"
+note PunctumQuadratum 232.23 130.35 n16
+Lyric 224.61 168.15 14.70 s18 "se"
+note PunctumQuadratum 269.52 124.35 n17
+Lyric 245.81 168.15 14.70 s19 "℣":r ". ver"
+note PunctumQuadratum 292.41 130.35 n18
+Lyric 284.80 168.15 14.70 s20 "se"
+note PunctumQuadratum 320.31 130.35 n19
+Lyric 306.00 168.15 14.70 s21 "cross"
+bar rect 347.01 106.35 0.77 12.00
+Rubric 344.16 168.15 14.70 s22 "†":r
+Hyphen 57.38 168.15 14.70 "-"
+Hyphen 277.11 168.15 14.70 "-"
+custos CustosShort 357.38 130.35
+staff rect 0.00 192.63 360.00 0.60
+staff rect 0.00 204.63 360.00 0.60
+staff rect 0.00 216.63 360.00 0.60
+staff rect 0.00 228.63 360.00 0.60
+clef DoClef 0.00 192.93
+note PunctumQuadratum 18.00 210.93 n20
+Lyric 5.70 248.73 14.70 s23 "star"
+bar rect 35.01 198.93 0.77 24.00
+Rubric 32.90 248.73 14.70 s24 "*":r
+note PunctumQuadratum 55.32 216.93 n21
+Lyric 44.95 248.73 14.70 s25 "dag"
+note PunctumQuadratum 73.91 210.93 n22
+Lyric 64.65 248.73 14.70 s26 "ger"
+bar rect 91.59 186.93 0.77 12.00
+Lyric 88.74 248.73 14.70 s27 "†"
+note PunctumQuadratum 109.26 204.93 n23
+Lyric 102.27 248.73 14.70 s28 "fí"
+note PunctumQuadratum 125.28 210.93 n24
+mora Mora 128.40 210.93 n24
+Lyric 115.72 248.73 14.70 s29 "nis."
+bar rect 142.38 192.93 0.77 36.00
+bar rect 147.71 192.93 0.77 36.00
+Hyphen 111.57 248.73 14.70 "-"
 Initial 8.34 68.69 85.85 s1 "I"
 
 # width 720
-size 720.00 x 153.65, staff space 6.00
-line top 0.00 bottom 73.07 staff 30.89 baseline 68.69
-line top 80.58 bottom 153.65 staff 111.47 baseline 149.27
-staff rect 45.87 12.59 674.13 0.60
-staff rect 45.87 24.59 674.13 0.60
-staff rect 45.87 36.59 674.13 0.60
-staff rect 45.87 48.59 674.13 0.60
-clef DoClef 45.87 12.89
-note PunctumQuadratum 63.87 30.89 n0
-Lyric 56.32 68.69 14.70 s1 "ta"
-note PunctumQuadratum 81.84 24.89 n1
-Lyric 76.51 68.69 14.70 s2 "li":b "c"
-note PunctumQuadratum 118.51 30.89 n2
-Lyric 98.84 68.69 14.70 s3 "Small":c
-note PunctumQuadratum 157.45 36.89 n3
-Lyric 143.10 68.69 14.70 s4 "Ru":r "bric"
-note PunctumQuadratum 196.27 30.89 n4
-Lyric 192.40 68.69 14.70 s5 "un":u "der"
-note PunctumQuadratum 245.33 24.89 n5
-Lyric 234.99 68.69 14.70 s6 "e":i "li"
-note PunctumQuadratum 265.10 30.89 n6
-Lyric 253.11 68.69 14.70 s7 "sion"
-note PunctumQuadratum 309.86 24.89 n7
-Lyric 285.51 68.69 14.70 s8 "centered"
-note PunctumQuadratum 350.87 30.89 n8
-Lyric 341.98 68.69 14.70 s9 "v":i "er"
-note PunctumQuadratum 369.01 24.89 n9
-Lyric 358.65 68.69 14.70 s10 "ba"
-note PunctumQuadratum 388.96 30.89 n10
-Lyric 386.02 68.69 14.70 s11 "al"
-note PunctumQuadratum 409.78 36.89 n11
-Lyric 401.40 68.69 14.70 s12 "so"
-note PunctumQuadratum 434.89 30.89 n12
-Lyric 422.43 68.69 14.70 s13 "transla"
-note PunctumQuadratum 471.58 36.89 n13
-Lyric 459.72 68.69 14.70 s14 "tion"
-bar rect 486.19 18.89 0.77 24.00
-note PunctumQuadratum 517.13 30.89 n14
-Lyric 493.93 68.69 14.70 s16 "℟":r ". re"
-note PunctumQuadratum 536.01 24.89 n15
-Lyric 520.00 68.69 14.70 s17 "spon"
-note PunctumQuadratum 555.03 30.89 n16
-Lyric 547.41 68.69 14.70 s18 "se"
-note PunctumQuadratum 590.60 24.89 n17
-Lyric 566.90 68.69 14.70 s19 "℣":r ". ver"
-note PunctumQuadratum 611.79 30.89 n18
-Lyric 604.18 68.69 14.70 s20 "se"
-note PunctumQuadratum 637.97 30.89 n19
-Lyric 623.66 68.69 14.70 s21 "cross"
-bar rect 662.97 6.89 0.77 12.00
-Rubric 660.12 68.69 14.70 s22 "†":r
-note PunctumQuadratum 687.89 30.89 n20
-Lyric 675.59 68.69 14.70 s23 "star"
-bar rect 706.85 18.89 0.77 24.00
-Rubric 704.74 68.69 14.70 s24 "*":r
-Hyphen 66.80 68.69 14.70 "-"
-Hyphen 247.13 68.69 14.70 "-"
-Hyphen 395.42 68.69 14.70 "-"
-Hyphen 598.20 68.69 14.70 "-"
-custos CustosLong 717.22 36.89
-staff rect 0.00 93.17 720.00 0.60
-staff rect 0.00 105.17 720.00 0.60
-staff rect 0.00 117.17 720.00 0.60
-staff rect 0.00 129.17 720.00 0.60
-clef DoClef 0.00 93.47
-note PunctumQuadratum 18.00 117.47 n21
-Lyric 7.63 149.27 14.70 s25 "dag"
-note PunctumQuadratum 36.59 111.47 n22
-Lyric 27.33 149.27 14.70 s26 "ger"
-bar rect 54.27 87.47 0.77 12.00
-Lyric 51.42 149.27 14.70 s27 "†"
-note PunctumQuadratum 71.93 105.47 n23
-Lyric 64.94 149.27 14.70 s28 "fí"
-note PunctumQuadratum 87.95 111.47 n24
-mora Mora 91.07 111.47 n24
-Lyric 78.39 149.27 14.70 s29 "nis."
-bar rect 105.05 93.47 0.77 36.00
-bar rect 110.38 93.47 0.77 36.00
-Hyphen 74.25 149.27 14.70 "-"
-Initial 8.34 68.69 85.85 s1 "I"
+size 720.00 x 174.04, staff space 6.00
+line top 0.00 bottom 93.46 staff 51.28 baseline 89.08
+line top 100.97 bottom 174.04 staff 131.86 baseline 169.66
+staff rect 45.87 32.98 674.13 0.60
+staff rect 45.87 44.98 674.13 0.60
+staff rect 45.87 56.98 674.13 0.60
+staff rect 45.87 68.98 674.13 0.60
+clef DoClef 45.87 33.28
+note PunctumQuadratum 63.87 51.28 n0
+Lyric 56.32 89.08 14.70 s1 "ta"
+note PunctumQuadratum 80.80 45.28 n1
+Lyric 75.48 89.08 14.70 s2 "li":b "c"
+note PunctumQuadratum 116.44 51.28 n2
+Lyric 96.77 89.08 14.70 s3 "Small":c
+note PunctumQuadratum 154.35 57.28 n3
+Lyric 139.99 89.08 14.70 s4 "Ru":r "bric"
+note PunctumQuadratum 192.13 51.28 n4
+Lyric 188.26 89.08 14.70 s5 "un":u "der"
+note PunctumQuadratum 240.16 45.28 n5
+Lyric 229.82 89.08 14.70 s6 "e":i "li"
+note PunctumQuadratum 258.89 51.28 n6
+Lyric 246.91 89.08 14.70 s7 "sion"
+note PunctumQuadratum 302.62 45.28 n7
+Lyric 278.27 89.08 14.70 s8 "centered"
+note PunctumQuadratum 342.60 51.28 n8
+Lyric 333.70 89.08 14.70 s9 "v":i "er"
+note PunctumQuadratum 360.73 45.28 n9
+Lyric 350.37 89.08 14.70 s10 "ba"
+note PunctumQuadratum 390.90 51.28 n10
+Annotation 376.65 14.10 11.03 s11 "alt text"
+Lyric 387.97 89.08 14.70 s11 "al"
+note PunctumQuadratum 419.09 57.28 n11
+Lyric 410.71 89.08 14.70 s12 "so"
+note PunctumQuadratum 443.16 51.28 n12
+Lyric 430.70 89.08 14.70 s13 "transla"
+note PunctumQuadratum 479.85 57.28 n13
+Lyric 468.00 89.08 14.70 s14 "tion"
+bar rect 493.43 39.28 0.77 24.00
+note PunctumQuadratum 523.34 51.28 n14
+Lyric 500.14 89.08 14.70 s16 "℟":r ". re"
+note PunctumQuadratum 542.22 45.28 n15
+Lyric 526.20 89.08 14.70 s17 "spon"
+note PunctumQuadratum 561.23 51.28 n16
+Lyric 553.62 89.08 14.70 s18 "se"
+note PunctumQuadratum 595.78 45.28 n17
+Lyric 572.07 89.08 14.70 s19 "℣":r ". ver"
+note PunctumQuadratum 615.93 51.28 n18
+Lyric 608.31 89.08 14.70 s20 "se"
+note PunctumQuadratum 641.08 51.28 n19
+Lyric 626.77 89.08 14.70 s21 "cross"
+bar rect 665.03 27.28 0.77 12.00
+Rubric 662.18 89.08 14.70 s22 "†":r
+note PunctumQuadratum 688.92 51.28 n20
+Lyric 676.62 89.08 14.70 s23 "star"
+bar rect 706.85 39.28 0.77 24.00
+Rubric 704.74 89.08 14.70 s24 "*":r
+Hyphen 66.80 89.08 14.70 "-"
+Hyphen 241.96 89.08 14.70 "-"
+Hyphen 397.36 89.08 14.70 "-"
+Hyphen 603.37 89.08 14.70 "-"
+custos CustosLong 717.22 57.28
+staff rect 0.00 113.56 720.00 0.60
+staff rect 0.00 125.56 720.00 0.60
+staff rect 0.00 137.56 720.00 0.60
+staff rect 0.00 149.56 720.00 0.60
+clef DoClef 0.00 113.86
+note PunctumQuadratum 18.00 137.86 n21
+Lyric 7.63 169.66 14.70 s25 "dag"
+note PunctumQuadratum 36.59 131.86 n22
+Lyric 27.33 169.66 14.70 s26 "ger"
+bar rect 54.27 107.86 0.77 12.00
+Lyric 51.42 169.66 14.70 s27 "†"
+note PunctumQuadratum 71.93 125.86 n23
+Lyric 64.94 169.66 14.70 s28 "fí"
+note PunctumQuadratum 87.95 131.86 n24
+mora Mora 91.07 131.86 n24
+Lyric 78.39 169.66 14.70 s29 "nis."
+bar rect 105.05 113.86 0.77 36.00
+bar rect 110.38 113.86 0.77 36.00
+Hyphen 74.25 169.66 14.70 "-"
+Initial 8.34 89.08 85.85 s1 "I"

@@ -281,6 +281,11 @@ fn a_cached_engraving_and_layout_are_fresh_ones() {
 fn edits_whose_effects_reach_past_them() {
     let tail = " ve(g)ni(h) cre(ih)á(g)tor(f) Spí(g)ri(h)tus,(g) (;) men(f)tes(g) tu(h)ó(g)rum(f) (::)";
     let cases = [
+        ("(c4) <alt>verse</alt>a(g) b(h)", "(c4) <alt><i>verses</i></alt>a(g) b(h)"),
+        ("(c4) a(g) (c3) b(h)", "(c4) a(g) (z0) (c3) b(h)"),
+        ("(c4) a(g) (c3) b(h)", "(c4) a(g) (c3) b(j)"),
+        ("(c4) a(g) <eu>b(h)c(g)</eu>", "(c4) a(g) b(h)c(g)"),
+        ("(c4) a(g) b(h)", "(c4) a(g@h) b(h_0_1.0.1)"),
         // An oriscus turns towards the next note, past a bar.
         ("(c4) a(go) (,) b(h)", "(c4) a(go) (,) b(f)"),
         ("(c4) a(go) (,) b(h)", "(c4) a(go) (,) (z) b(f)"),

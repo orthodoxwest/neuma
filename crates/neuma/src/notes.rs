@@ -7,7 +7,7 @@ use crate::display::{LineBox, NoteRef};
 use crate::engrave::NoteInfo;
 use crate::layout::Layout;
 
-use crate::score::{BarKind, ClefKind, NoteShape};
+use crate::score::{BarKind, NoteShape};
 
 /// Every note of a layout in singing order, with when it starts and how long it lasts, and the
 /// pauses between them. Build it with [`Layout::timeline`].
@@ -258,8 +258,7 @@ fn semitones(degree: i32) -> i32 {
 
 /// A note's diatonic degree and semitones above its clef's do, alterations applied.
 pub(crate) fn pitch(info: &NoteInfo) -> (i32, i32) {
-    let reference = info.clef.position() as i32;
-    let degree = info.position as i32 - reference + if info.clef.kind == ClefKind::Fa { 3 } else { 0 };
+    let degree = i32::from(info.position) - i32::from(info.clef.do_position());
     (degree, semitones(degree) + i32::from(info.alteration))
 }
 

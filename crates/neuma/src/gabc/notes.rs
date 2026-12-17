@@ -18,6 +18,8 @@ pub(super) fn parse(src: &str, offset: usize, sink: &mut Sink) -> Vec<Figure> {
         out: Vec::new(),
         sink,
         initio: false,
+        fuse: false,
+        group: false,
         nlba: false,
     };
     p.run();
@@ -33,6 +35,9 @@ struct Parser<'a, 's> {
     sink: &'s mut Sink,
     /// A `-` before the next pitch: initio debilis.
     initio: bool,
+    /// Fuse the next adjacent note, continuing through a bracketed group.
+    fuse: bool,
+    group: bool,
     /// Inside `<nlba>…</nlba>`: no line break at a space.
     nlba: bool,
 }
@@ -82,19 +87,17 @@ impl Parser<'_, '_> {
                     }
                 }
                 b'@' => {
-                    // Fusion (E2): joins notes into one neume; drawn unfused for now.
                     self.i += 1;
-                    if self.peek() == Some(b'[') {
-                        self.i += 1;
+                    if self.take(b'[') {
+                        self.group = true;
+                        self.fuse = false;
+                    } else {
+                        self.fuse = true;
                     }
-                    self.sink.info(
-                        self.span(start),
-                        "gabc::fusion",
-                        "neume fusion isn't drawn yet; the notes are drawn unfused",
-                    );
                 }
                 b']' => {
-                    // The end of an `@[…]` group.
+                    self.group = false;
+                    self.fuse = false;
                     self.i += 1;
                 }
                 b'`' => {
@@ -418,8 +421,6 @@ impl Parser<'_, '_> {
         note.initio_debilis = std::mem::take(&mut self.initio);
         // Notes already finished by a repetition (`vv`, `ss`); signs after it go to the new note.
         let mut done: Vec<Note> = Vec::new();
-        // Notes before this one in its group that a run of `_` extends the episema over.
-        let mut extend = 0usize;
         loop {
             match self.peek() {
                 Some(d @ b'0'..=b'2') if note.shape == NoteShape::Inclinatum && note.lean.is_none() => {
@@ -524,6 +525,9 @@ impl Parser<'_, '_> {
                 }
                 Some(b'.') => {
                     self.i += 1;
+                    if note.morae == 1 && note.mora_placement != Placement::Auto {
+                        note.first_mora = Some(note.mora_placement);
+                    }
                     note.morae = (note.morae + 1).min(2);
                     match self.peek() {
                         Some(b'0') => {
@@ -534,7 +538,7 @@ impl Parser<'_, '_> {
                             self.i += 1;
                             note.mora_placement = Placement::Above;
                         }
-                        _ => {}
+                        _ => note.mora_placement = Placement::Auto,
                     }
                 }
                 Some(b'_') => {
@@ -542,13 +546,11 @@ impl Parser<'_, '_> {
                     // Each further `_` right after the first carries the episema back over one
                     // more note of the group: `fgf___` marks all three.
                     // Digits after the run modify the one episema it draws.
-                    let mut e = match note.episema {
-                        Some(e) if self.src.as_bytes().get(self.i - 2) == Some(&b'_') => {
-                            extend += 1;
-                            e
-                        }
-                        _ => Episema::default(),
-                    };
+                    let mut extend = 0;
+                    while self.take(b'_') {
+                        extend += 1;
+                    }
+                    let mut e = Episema::default();
                     while let Some(d @ b'0'..=b'5') = self.peek() {
                         self.i += 1;
                         match d {
@@ -558,7 +560,30 @@ impl Parser<'_, '_> {
                             _ => e.small = Some(d - b'0'),
                         }
                     }
-                    note.episema = Some(e);
+                    mark(&mut note, e, true);
+                    if extend > 0 {
+                        let mut left = extend;
+                        for n in done.iter_mut().rev() {
+                            if left == 0 {
+                                break;
+                            }
+                            mark(n, e, false);
+                            left -= 1;
+                        }
+                        for f in self.out.iter_mut().rev() {
+                            // `!` joins notes into one neume, so the run reaches past it.
+                            let n = match f {
+                                Figure::Note(n) => n,
+                                Figure::Space(Space::Zero) => continue,
+                                _ => break,
+                            };
+                            if left == 0 {
+                                break;
+                            }
+                            mark(n, e, false);
+                            left -= 1;
+                        }
+                    }
                 }
                 Some(b'\'') => {
                     self.i += 1;
@@ -578,39 +603,31 @@ impl Parser<'_, '_> {
                 _ => break,
             }
         }
-        if let Some(e) = note.episema
-            && extend > 0
-        {
-            let mut left = extend;
-            for n in done.iter_mut().rev() {
-                if left == 0 {
-                    break;
-                }
-                n.episema.get_or_insert(e);
-                left -= 1;
-            }
-            for f in self.out.iter_mut().rev() {
-                // `!` joins notes into one neume, so the run reaches past it.
-                let n = match f {
-                    Figure::Note(n) => n,
-                    Figure::Space(Space::Zero) => continue,
-                    _ => break,
-                };
-                if left == 0 {
-                    break;
-                }
-                n.episema.get_or_insert(e);
-                left -= 1;
-            }
-        }
         let span = self.span(start);
         for mut n in done.into_iter().chain(std::iter::once(note)) {
             n.span = span.clone();
+            n.fused = self.fuse && matches!(self.out.last(), Some(Figure::Note(_)));
+            self.fuse = self.group;
             // A lean only means something on an inclinatum: `G1o` is an oriscus.
             if n.shape != NoteShape::Inclinatum {
                 n.lean = None;
             }
             self.out.push(Figure::Note(n));
+        }
+    }
+}
+
+/// Explicit marks on opposite sides coexist. Extending a later mark back over
+/// this note preserves its own choice on the same side.
+fn mark(note: &mut Note, e: Episema, replace: bool) {
+    let opposite = note
+        .episema
+        .is_some_and(|a| a.placement != Placement::Auto && e.placement != Placement::Auto && a.placement != e.placement);
+    let slot = if opposite { &mut note.other_episema } else { &mut note.episema };
+    if replace || slot.is_none() {
+        *slot = Some(e);
+        if e.placement == Placement::Auto {
+            note.other_episema = None;
         }
     }
 }

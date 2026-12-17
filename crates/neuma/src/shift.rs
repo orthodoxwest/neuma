@@ -71,6 +71,7 @@ pub(crate) fn same_moved(old: &Syllable, new: &Syllable, by: isize) -> bool {
         && old.euouae == new.euouae
         && mv(&old.span) == new.span
         && old.text == new.text
+        && old.alt == new.alt
         && old.notation.len() == new.notation.len()
         && old.notation.iter().zip(&new.notation).all(|(a, b)| match (a, b) {
             (Figure::Clef(a), Figure::Clef(b)) => a.kind == b.kind && a.line == b.line && a.flat == b.flat && mv(&a.span) == b.span,

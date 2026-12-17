@@ -354,7 +354,9 @@ fn check_reads_stdin_without_files() {
 /// The diagnostics are in order of position, whatever order the engine found them in.
 #[test]
 fn check_sorts_by_position() {
-    let out = run(&["check", &golden("text-styles.gabc")], "");
+    // Engraving finds the first diagnostic (synthetic bold) after parsing
+    // both translations, so sorting has to move it ahead of them.
+    let out = run(&["check"], "(c4) <b>Ky</b>(g)ri[Lord](h)\ne[mercy](g) (::)");
     let positions: Vec<(usize, usize)> = stdout(&out)
         .lines()
         .filter(|l| !l.starts_with(' '))
