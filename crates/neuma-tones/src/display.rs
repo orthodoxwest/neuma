@@ -333,7 +333,9 @@ impl Runs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Accents, point};
+    use crate::Accents;
+    #[cfg(feature = "pointing")]
+    use crate::point;
 
     const PS: &str = "1 Have mercy upon me, O God, after thy great · góodness; * [Sit.] according to the multitude of thy mercies do away · mine offénces.\n\
         4 Against thee only have I sin-ned, † and done this evil in thy · síght; * that thou mightest be justified in thy saying, and clear when · thou art júdg-ed.\n\
@@ -360,6 +362,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(feature = "pointing")]
     #[test]
     fn prints_the_pointed_text() {
         let tone = Tone::named("8.G").unwrap();
@@ -419,6 +422,36 @@ mod tests {
         assert_eq!(syllables(&d.verses()[2])[0].role, ToneRole::Tenor);
     }
 
+    #[cfg(feature = "pointing")]
+    #[test]
+    fn flex_drop_follows_lexical_stress_even_when_acutes_are_hidden() {
+        let options = PsalmOptions::default().with_accents(Accents::OutsideFlex);
+        for (word, accent, tail) in [
+            ("no sacrifice", "sac", "rifice"),
+            ("misery", "mi", "sery"),
+            ("deliverance", "li", "verance"),
+            ("mercy", "mer", "cy"),
+        ] {
+            let text = format!("{word} † give thanks * unto the Lord");
+            let d = PsalmDisplay::new(&text, Tone::named("8.G").unwrap(), &options);
+            assert!(line(&d.verses()[0]).starts_with(word));
+            let flex: Vec<_> = syllables(&d.verses()[0])
+                .into_iter()
+                .filter(|s| s.part == VersePart::Flex)
+                .collect();
+            let accented = flex.iter().filter(|s| s.accent).map(|s| &text[s.span.clone()]).collect::<Vec<_>>();
+            assert_eq!(accented, [accent]);
+            let dropped = flex
+                .iter()
+                .filter(|s| s.flex_drop)
+                .map(|s| &text[s.span.clone()])
+                .collect::<Vec<_>>();
+            assert_eq!(dropped.len(), if word == "mercy" { 1 } else { 2 });
+            assert_eq!(dropped.concat(), tail);
+        }
+    }
+
+    #[cfg(feature = "pointing")]
     #[test]
     fn points_unmarked_text_and_follows_updates() {
         let tone = Tone::named("8.G").unwrap();
@@ -444,6 +477,7 @@ mod tests {
         assert_eq!(line(&stripped.verses()[0]), "Blessed is he * that cometh.");
     }
 
+    #[cfg(feature = "pointing")]
     #[test]
     fn reads_its_own_lines_back() {
         // A line copied from the display, U+00A0 and U+2060 and all, sets and points as the
@@ -502,11 +536,14 @@ mod tests {
             .collect();
         assert_eq!(pieces, ["blood", "guil", "ti", "ness,"]);
         // `point` writes them back, and the cadence starts after the hyphen.
-        let pointed = point(text, tone).text;
-        assert!(
-            pointed.contains("blood\\-guiltiness") && pointed.contains("pre\\-·eminence"),
-            "{pointed}"
-        );
+        #[cfg(feature = "pointing")]
+        {
+            let pointed = point(text, tone).text;
+            assert!(
+                pointed.contains("blood\\-guiltiness") && pointed.contains("pre\\-·eminence"),
+                "{pointed}"
+            );
+        }
         let pre = syllables(&d.verses()[1])
             .into_iter()
             .find(|s| &text[s.span.clone()] == "e")

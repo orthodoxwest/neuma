@@ -233,7 +233,7 @@ mod tests {
         assert!(!c.update(text));
         assert!(c.update("Bléssed is he * that cómeth, and is."));
         assert!(c.notes().len() > notes);
-        assert!(c.gabc().contains("is.(g)"), "{}", c.gabc());
+        assert!(c.gabc().contains("is.(g.)"), "{}", c.gabc());
         assert_eq!(c.layout(600.0).timeline().notes.len(), c.notes().len());
         let fresh = psalm(c.source(), tone, &PsalmOptions::default());
         assert_eq!(c.score(), &fresh.score);
@@ -241,6 +241,7 @@ mod tests {
         assert!(!c.set_options(ChantOptions::default()));
         // Unpointed text: the setting's diagnostics come first.
         assert!(c.update("Praise the Lord * all ye nations."));
+        #[cfg(feature = "pointing")]
         assert!(c.setting_diagnostics().iter().any(|d| d.code == "point::unsure") || c.setting_diagnostics().is_empty());
         assert!(c.diagnostics().starts_with(c.setting_diagnostics()));
     }

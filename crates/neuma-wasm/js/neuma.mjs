@@ -267,11 +267,11 @@ export function psalm(text, tone, psalmOptions) {
 
 /**
  * Points psalm text for a tone: marks each half-verse's accents and cadence start, keeping
- * halves that already carry marks. `confidence` is the model's probability (0 to 1) for each
- * half it pointed; below about 0.8 a half is worth checking.
+ * halves that already carry marks. A flex placed by lexical stress gets confidence 1.
+ * The model scores other halves from 0 to 1. Scores below 0.8 are worth checking.
  * @param {string} text a verse per line, the mediant marked `*`
  * @param {string} tone as for `psalm`
- * @returns {{ text: string, halves: Array<{ verse: number, part: "mediant"|"termination",
+ * @returns {{ text: string, halves: Array<{ verse: number, part: "flex"|"mediant"|"termination",
  *   confidence: number, kept: boolean, sourceStart: number, sourceEnd: number,
  *   sourceUtf16Start: number, sourceUtf16End: number }>, diagnostics: Array<object> }}
  *   Each half's source runs from its first sung syllable to its last in `text`.
@@ -513,8 +513,8 @@ export class Chant {
   }
 
   /**
-   * A psalm tone as one line of notes with no words (the intonation, the mediant's cadence,
-   * a bar, the termination's), as a pointed psalter prints it above the psalm.
+   * A psalm tone as one line of notes with no words (intonation, flex, mediant and
+   * termination), as a pointed psalter prints it above the psalm.
    * @param {string} tone as for `psalm`
    * @param {object} [options] as the constructor takes (an initial has no words to drop).
    */

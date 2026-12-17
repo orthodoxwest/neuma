@@ -12,7 +12,7 @@ let tone = Tone::named("8.G").unwrap();
 let text = "1 The Lord is King, and hath put on glorious ap·pá-rel; * \
     the Lord hath put on his apparel, and gird·ed him-sélf with strength.";
 let setting = psalm(text, tone, &PsalmOptions::default());
-// setting.gabc:    "(c4) The(g) Lord(h) is(j) King,(j) … ap(j)pá(k)rel;(j) *(:) …"
+// setting.gabc:    "(c4) The(g) Lord(h) is(j) King,(j) … ap(j)pá(k)rel;(j.) *(:) …"
 // setting.notes[i] describes note i of the engraved score, and its `span` is the sung
 // syllable's bytes in `text`. So are the spans of `setting.score`.
 
@@ -47,7 +47,12 @@ assert_eq!(p.text, "O come, let us sing unto the · Lórd * let us heartily rejo
 `PsalmOptions::auto_point` is off), and reports one it is less than 80% sure of as `point::unsure`. A
 half with marks is kept as written, so correcting one half and pointing again keeps the fix.
 
-The pointer chooses among the ways to place the cadence's accents on the last syllables with
+A flex looks for the last primary stress within the final five syllables before `†`,
+stopping at a clause break. If none is stressed, the last singable syllable takes the
+accent. In “no sácrifice †” the voice drops
+on the last two syllables. The flex appears first in the verse’s `halves` when present.
+
+For mediants and terminations, the pointer chooses among the ways to place the cadence's accents on the last syllables with
 a linear model over the syllables' lexical stress (from a stress table drawn from the CMU
 Pronouncing Dictionary, `tones/stress.txt`), the small words involved, how many syllables
 follow the last accent, the gap between accents, the stressed syllables passed over, and the
@@ -128,28 +133,34 @@ One verse per line, in the marks a hand-pointed psalter prints:
 The `·` and accents place the cadence; everything before it is sung on the tenor, after the
 intonation on the first verse. Unmarked words are split into sung syllables by an English
 syllabifier ("e-ver", "peo-ple", "wick-ed-ness"); mark a split with `-` where a psalter sings
-one the spelling hides ("bless-ed").
+one the spelling hides ("sin-ned"). The syllabifier sings “bless-ed” and “learn-ed” by default.
 
 Problems are diagnostics with spans in the pointed text, such as a cadence with fewer
 preparatory syllables than the tone, or a two-accent cadence with one accent marked.
 
 ## Tones
 
-`Tone::builtin()` holds the Solesmes tones with their usual endings (`1.D` … `8.c` and the
-tonus peregrinus), from the Liber Usualis. `Tone::named` also takes `VIII.G`, `8g` or
-`tone 8 G`. A tone of your own is a short block:
+`Tone::builtin()` holds the Solesmes tones with their usual endings (`1.D` … `8.c`),
+their solemn variants for the Gospel canticles (`1.D.solemn` … `8.c.solemn`), the
+tonus peregrinus (`per`) and the monastic tonus in directum (`dir`). For `6.F` the
+one-accent mediant follows alternate B on [page 116 of the Liber Usualis](https://media.musicasacra.com/pdf/liberusualis.pdf#page=228).
+Any syllables after the accent stay on A. `Tone::named` also takes `VIII.G`, `T8g`
+and `tone 8 G`. A tone of your own is a short block:
 
 ```text
 name: 8.G
 clef: c4
-mediant: g h jr 'k jr j
-termination: jr i j 'h gr g
-flex: jr 'j hr h
+mediant: g h jr 'k jr j.
+termination: jr i j 'h gr g.
+flex: jr 'j hr h.
 ```
 
 Each formula lists one GABC neume per syllable. The first neume ending `r` is the tenor;
 neumes before it are the intonation, and the fixed neumes after it, up to the first accent,
 take the preparatory syllables. A neume after `'` takes an accented syllable. A neume ending
 `r` takes any number of unaccented syllables, and the neumes after the last accent take the
-last syllables. When the accent is the last syllable, its ending is sung on it (`súre(kj)`).
+last syllables. When the accent is the last syllable, its ending is sung on it (`súre(kj.)`).
+Final dots carry their GABC meaning. A single dot lengthens the last note, and two dots
+lengthen both notes of a final pair. A cadence without accents recites on the tenor
+until its fixed ending, as in `hr h.`. A clef may carry a key flat (`cb3` or `cb4`).
 Without a `flex:` line, the flex drops a step from the tenor, or a minor third from do or fa.

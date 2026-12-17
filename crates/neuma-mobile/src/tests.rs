@@ -313,6 +313,9 @@ fn points_psalms() {
     assert_eq!(p.halves.len(), 2);
     assert!(p.halves.iter().all(|h| !h.kept && h.confidence > 0.0 && h.confidence <= 1.0));
     assert_eq!(p.halves[1].part, VersePart::Termination);
+    let flex = point("no sacrifice † give thanks * unto the Lord".into(), "8.G".into()).unwrap();
+    assert_eq!(flex.halves[0].part, VersePart::Flex);
+    assert!(flex.text.starts_with("no sácrifice †"));
     assert!(p.text.contains('·'));
     // Setting the plain text points it the same way.
     let a = psalm(plain.to_string(), "8.G".to_string(), PsalmOptions::default()).unwrap();
@@ -401,7 +404,7 @@ fn displays_a_pointed_psalm() {
     );
     // The tone, drawn once above it, as a chant of its own.
     let tone = Chant::from_tone("8.G".to_string(), ChantOptions::default()).unwrap();
-    assert_eq!(tone.layout(400.0, options()).timeline(Weights::default()).notes.len(), 12);
+    assert_eq!(tone.layout(400.0, options()).timeline(Weights::default()).notes.len(), 16);
     assert!(Chant::from_tone("9.z".to_string(), ChantOptions::default()).is_err());
     assert!(psalm_display(text.to_string(), "name: x".to_string(), PsalmOptions::default()).is_err());
 }

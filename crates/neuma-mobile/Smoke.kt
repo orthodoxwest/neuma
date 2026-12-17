@@ -58,7 +58,7 @@ fun main() {
     check(runs.count { (it.kind as? PsalmRunKind.Syllable)?.syllable?.flexDrop == true } == 2 && runs.any { it.kind is PsalmRunKind.Flex }, "flex")
     val outside = psalmDisplay("Wash me thoróughly · from my wíckedness, † and cleanse me from my sín. * For I ac·knowledge my fáults.", "8.G", PsalmOptions(accents = Accents.OUTSIDE_FLEX))
     check(outside.verses[0].runs.joinToString("") { it.text }.startsWith("Wash me thoroughly ·\u00a0from my wickedness,"), "accents")
-    Chant.fromTone("8.G", ChantOptions()).layout(400f, LayoutOptions()).use { check(it.timeline(Weights()).notes.size == 12, "tone") }
+    Chant.fromTone("8.G", ChantOptions()).layout(400f, LayoutOptions()).use { check(it.timeline(Weights()).notes.size == 16, "tone") }
     val src = "(c4) Kŷ-(g)ri(hi) (,) e(h) (::)"
     val ed = Chant(src, ChantOptions(font = LyricFont.GARAMOND12))
     val hyphen = ed.diagnostics().first { it.code == "gabc::hyphen-in-syllable" }

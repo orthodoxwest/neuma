@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use neuma::score::{Bar, BarKind, Figure, Lyric};
+use neuma::score::{Bar, BarKind, Clef, Figure, Lyric};
 use neuma::{Diagnostic, Score, ScoreBuilder, Severity};
 
 use crate::pointed::{self, Part, Pointed, Syllable, VersePart};
@@ -268,12 +268,13 @@ fn set_pointed(pointed: &Pointed, tone: &Tone, options: &PsalmOptions) -> PsalmS
     if let Some(name) = &options.name {
         b = b.header("name", name);
     }
-    b = b.clef(tone.clef, tone.clef_line);
+    let mut clef = Clef::new(tone.clef, tone.clef_line, 0..0);
+    clef.flat = tone.clef_flat;
+    b = b.syllable(Lyric::default(), true, vec![Figure::Clef(clef)]);
     let mut notes = Vec::new();
     let mut figures = Figures::default();
     // Each syllable's span in the text, after the clef's.
     let mut spans = Vec::new();
-    let last_verse = text.verses.len().saturating_sub(1);
     for ((vi, verse), sung_verse) in text.verses.iter().enumerate().zip(&sung_psalm) {
         for (part, sung) in verse.parts.iter().zip(sung_verse) {
             for (s, neumes) in part.syllables.iter().zip(sung) {
@@ -308,7 +309,7 @@ fn set_pointed(pointed: &Pointed, tone: &Tone, options: &PsalmOptions) -> PsalmS
             let (mark, kind) = match part.kind {
                 VersePart::Flex => ("†", BarKind::Quarter),
                 VersePart::Mediant => ("*", BarKind::Full),
-                VersePart::Termination => ("", if vi == last_verse { BarKind::Double } else { BarKind::Full }),
+                VersePart::Termination => ("", BarKind::Double),
             };
             let bar = vec![Figure::Bar(Bar::new(kind, end..end))];
             b = b.syllable(Lyric::from_plain(mark), true, bar);
@@ -355,7 +356,7 @@ pub(crate) fn strip_acutes(text: &str) -> String {
     text.chars()
         .filter(|&c| c != '\u{301}')
         .map(|c| {
-            if pointed::has_acute(&c.to_string()) {
+            if pointed::is_acute(c) {
                 let f = fold(c);
                 if c.is_uppercase() {
                     f.to_uppercase().next().unwrap_or(f)
@@ -440,15 +441,14 @@ fn set_cadence(part: &Part, cadence: &Cadence, lead: &[String], diags: &mut Vec<
         k = end;
     }
     let wanted = units.len();
-    if wanted == 0 {
-        // A formula with no accent (only a hand-built tone can have one): recite it all.
-        return vec![vec![(cadence.tenor.clone(), ToneRole::Tenor)]; n];
-    }
 
     // Where the cadence starts and which syllables carry its accents.
     let start = syls.iter().rposition(|s| s.cadence);
     let marked: Vec<usize> = (start.unwrap_or(0)..n).filter(|&i| syls[i].accent).collect();
-    let (start, accents) = if marked.is_empty() {
+    let (start, accents) = if wanted == 0 {
+        // Reserve the written ending (e.g. the dotted final of in directum).
+        (n.saturating_sub(cadence.preparatory()), Vec::new())
+    } else if marked.is_empty() {
         // No accent marked: the flex drops on its last syllable, and other halves guess.
         if part.kind != VersePart::Flex || start.is_some() {
             warn(
@@ -526,6 +526,11 @@ fn set_cadence(part: &Part, cadence: &Cadence, lead: &[String], diags: &mut Vec<
             "apply::short-intonation",
             "the half-verse is too short for the whole intonation",
         );
+    }
+
+    if wanted == 0 {
+        fill(&mut out[start..], prep, ToneRole::Ending);
+        return out;
     }
 
     // Preparatory syllables.
@@ -650,11 +655,12 @@ fn fill(syls: &mut [Vec<(String, ToneRole)>], slots: &[Slot], role: ToneRole) {
     if !has_open && extra > 0 {
         // Repeat the last note on the extra syllables (none yet: the caller fills them).
         let Some(prev) = i.min(k).checked_sub(1) else { return };
-        let last = syls[prev].last().cloned();
-        if let Some(note) = last {
-            for s in syls.iter_mut().skip(i) {
-                s.push(note.clone());
+        // Keep a final mora on the last syllable alone when extending a cadence.
+        if let Some((note, role)) = syls[prev].pop() {
+            for s in &mut syls[prev..k - 1] {
+                s.push((note.trim_end_matches('.').to_string(), role));
             }
+            syls[k - 1].push((note, role));
         }
     }
 }
@@ -686,6 +692,69 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn final_morae_survive_setting_serialization_and_engraving() {
+        for (tone, ending) in [
+            ("8.G", "g."),
+            ("6.F", "f."),
+            ("dir", "h."),
+            ("1.f", "gf.."),
+            ("1.a2", "gh.."),
+            ("1.a3", "gh.."),
+            ("3.a", "ih.."),
+            ("3.a2", "gh.."),
+            ("4.A*", "fg.."),
+            ("7.a", "gf.."),
+            ("7.c", "gh.."),
+            ("7.c2", "ih.."),
+            ("7.d", "gi.."),
+            ("8.G*", "gh.."),
+            ("per", "ed.."),
+        ] {
+            let s = set(tone, "a b c d é f í j * a b c d é f í j");
+            assert!(s.gabc.contains(&format!("j({ending})")), "{tone}: {}", s.gabc);
+            let count = ending.matches('.').count();
+            for score in [&s.score, &neuma::parse(&s.gabc).score] {
+                let final_note = score
+                    .syllables
+                    .iter()
+                    .flat_map(|s| &s.notation)
+                    .rev()
+                    .find_map(|f| if let Figure::Note(n) = f { Some(n) } else { None })
+                    .unwrap();
+                assert_eq!(usize::from(final_note.morae), count, "{tone}");
+                let timeline = score.engrave(&ApproxMeasure, &StyleOptions::default()).layout(800.0).timeline();
+                let tail = &timeline.notes[timeline.notes.len() - count..];
+                assert!(tail.iter().all(|n| n.duration == 2.0), "{tone}: {tail:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn extending_a_fixed_ending_lengthens_only_the_last_note() {
+        let s = set("3.a", "a b · cé d é f g * a b c · d é f");
+        assert!(s.gabc.contains("é(ih) f(j) g(j.) *(:)"), "{}", s.gabc);
+    }
+
+    #[test]
+    fn flat_clefs_and_unaccented_cadences_reach_the_score() {
+        for clef in ["cb3", "cb4"] {
+            let tone = Tone::parse(&format!(
+                "name: plain\nclef: {clef}\nmediant: f hr h.\ntermination: hr g f.\nflex: hr g."
+            ))
+            .unwrap();
+            assert_eq!(tone.gabc(), format!("({clef}) (f) (h) (g.) †(,) (h) (h.) *(:) (h) (g) (f.) (::)"));
+            let s = psalm("a b c † d e * f g h", &tone, &PsalmOptions::default());
+            assert!(s.diagnostics.is_empty(), "{:?}", s.diagnostics);
+            assert!(s.gabc.contains(&format!("({clef})")), "{}", s.gabc);
+            assert_eq!(sung(&s), "a(f) b(h) c(g) †() d(h) e(h) *() f(h) g(g) h(f)");
+            assert!(matches!(&s.score.syllables[0].notation[0], Figure::Clef(c) if c.flat));
+        }
+        let s = set("dir", "Lord hear my cry · to the Lórd today * and save me");
+        assert!(s.gabc.trim_end().ends_with("and(h) save(h) me(h.) (::)"), "{}", s.gabc);
+        assert!(!s.diagnostics.iter().any(|d| d.code == "apply::no-accent"));
     }
 
     #[test]
@@ -732,21 +801,26 @@ mod tests {
         let out = sung(&s);
         // The flex drops a step from the tenor (la to sol) on the last syllable.
         assert!(out.starts_with("A(f) gainst(gh) thee(h)"), "{out}");
-        assert!(out.contains("I(h) sin(h) ned,(g) †()"), "{out}");
+        let sin = if cfg!(feature = "pointing") { "sín" } else { "sin" };
+        assert!(out.contains(&format!("I(h) {sin}(h) ned,(g) †()")), "{out}");
         let eng = neuma::parse(&s.gabc).score.engrave(&ApproxMeasure, &StyleOptions::default());
         let map = eng.layout(800.0).timeline();
         assert_eq!(map.notes.len(), s.notes.len());
         // Every note's role points at its syllable in the pointed text.
         for (n, r) in map.notes.iter().zip(&s.notes) {
             let src = text[r.span.clone()].replace('-', "");
-            assert!(src.contains(n.syllable_text.as_str()), "{src} vs {}", n.syllable_text);
+            assert!(
+                strip_acutes(&src).contains(&strip_acutes(&n.syllable_text)),
+                "{src} vs {}",
+                n.syllable_text
+            );
         }
         // The second verse isn't intoned.
         let v2: Vec<_> = s.notes.iter().filter(|r| r.verse == 1).collect();
         assert!(v2.iter().all(|r| r.role != ToneRole::Intonation));
         assert_eq!(v2[0].number, Some(5));
-        // The verse ends on a full bar and the psalm on a double bar.
-        assert!(s.gabc.contains("(:)") && s.gabc.trim_end().ends_with("(::)"), "{}", s.gabc);
+        assert_eq!(s.gabc.matches("*(:)").count(), 2);
+        assert_eq!(s.gabc.matches("(::)").count(), 2);
     }
 
     #[test]
@@ -761,7 +835,7 @@ mod tests {
         assert!(held.diagnostics.is_empty(), "{:?}", held.diagnostics);
         let plain = psalm("Lord, remember · Dávid, * and · áll his tróu-ble.", tone, &PsalmOptions::default());
         assert_ne!(held.gabc, plain.gabc);
-        assert!(held.gabc.contains("vid,(jij)") || held.gabc.contains("vid,(j)"), "{}", held.gabc);
+        assert!(held.gabc.contains("vid,(jij.)") || held.gabc.contains("vid,(j.)"), "{}", held.gabc);
         // A hand-built tone ending on its accent still gives every syllable a note.
         let t = Tone::parse("name: x\nmediant: jr 'k\ntermination: jr 'k 'j").unwrap();
         let s = psalm("The Lord is · Kíng and · glad * and · práise him", &t, &PsalmOptions::default());
@@ -786,6 +860,7 @@ mod tests {
         let plain = psalm("a b c d * e f g h", Tone::named("8.G").unwrap(), &manual);
         assert!(plain.diagnostics.iter().any(|d| d.code == "apply::no-accent"));
         // Pointed automatically, with no complaint about missing marks.
+        #[cfg(feature = "pointing")]
         assert!(!codes("8.G", "a b c d * e f g h").iter().any(|c| c.starts_with("apply::")));
         assert!(codes("8.G", "a b · c dé * e · fé g").contains(&"apply::few-preparatory"));
         assert!(codes("8.G", "a b c dé * · e f g hé i").contains(&"apply::extra-preparatory"));

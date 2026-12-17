@@ -100,7 +100,11 @@ impl Syllable {
 
 /// Whether `text` holds an acute accent.
 pub(crate) fn has_acute(text: &str) -> bool {
-    text.chars().any(|c| "áéíóúýǽÁÉÍÓÚÝǼ\u{301}".contains(c))
+    text.chars().any(is_acute)
+}
+
+pub(crate) fn is_acute(c: char) -> bool {
+    "áéíóúýǽÁÉÍÓÚÝǼ\u{301}".contains(c)
 }
 
 impl Pointed {
@@ -159,7 +163,7 @@ fn tokens(line: &str) -> Vec<Range<usize>> {
         let mut from = s;
         let mut end = line.len();
         while let Some(&(i, c)) = chars.peek() {
-            if c.is_whitespace() {
+            if c.is_whitespace() || c == '[' {
                 end = i;
                 break;
             }
@@ -310,7 +314,7 @@ fn parse_verse(line: &str, base: usize, diags: &mut Vec<Diagnostic>) -> Option<V
                 }
                 let text = tok.trim_start_matches('[').trim_end_matches(']');
                 let text = text.replace(WJ, "");
-                rubrics.push(text.split(char::is_whitespace).collect::<Vec<_>>().join(" "));
+                rubrics.push(text.split_whitespace().collect::<Vec<_>>().join(" "));
             }
             _ => {
                 part.held_end = 0;
@@ -692,6 +696,19 @@ mod tests {
         3 For I acknowledge my · fáults, * and my sin is e·ver befóre me.\n\
         4 Against thee only have I sin-ned, † and done this evil in thy · síght; * that thou mightest be justified in thy saying, and clear when · thou art júdg-ed.\n\
         7 Thou · árt – mý God, * and I will · thánk thee.\n";
+
+    #[test]
+    fn rubrics_can_touch_words() {
+        let src = "foo[  Sit.   Now. ]bar * end[Bow.]";
+        let p = Pointed::parse(src);
+        assert!(p.diagnostics.is_empty());
+        let syls = &p.verses[0].parts[0].syllables;
+        assert_eq!(&src[syls[0].span.clone()], "foo");
+        assert_eq!(&src[syls[1].span.clone()], "bar");
+        assert_eq!(syls[1].rubrics, ["Sit. Now."]);
+        assert_eq!(p.verses[0].end_rubrics, ["Bow."]);
+        assert_eq!(p.to_text(), "foo [Sit. Now.] bar * end [Bow.]\n");
+    }
 
     #[test]
     fn reads_the_marks() {

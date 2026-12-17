@@ -367,8 +367,8 @@ export interface Pointing {
   halves: Array<
     SourceSpan & {
       verse: number;
-      part: "mediant" | "termination";
-      /** The model's probability, 0 to 1; below about 0.8 worth checking. */
+      part: VersePart;
+      /** Confidence from 0 to 1. A flex placed by lexical stress gets 1. */
       confidence: number;
       kept: boolean;
     }

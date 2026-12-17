@@ -178,6 +178,9 @@ psChant.free();
 const plain = "O come, let us sing unto the Lord * let us heartily rejoice in the strength of our salvation.";
 const pt = point(plain, "8.G");
 assert.equal(pt.halves.length, 2);
+const withFlex = "no sacrifice † give thanks * unto the Lord";
+assert.deepEqual(point(withFlex, "8.G").halves.map((h) => h.part), ["flex", "mediant", "termination"]);
+assert.deepEqual(psalmDisplay(withFlex, "8.G").verses[0].runs.filter((r) => r.flexDrop).map((r) => r.text), ["ri", "fice"]);
 assert.ok(pt.halves.every((h) => !h.kept && h.confidence > 0 && h.confidence <= 1));
 assert.ok(pt.text.includes("·") && /[áéíóú]/.test(pt.text));
 assert.equal(psalm(plain, "8.G").gabc, psalm(pt.text, "8.G").gabc);
@@ -186,8 +189,8 @@ assert.ok(psalm(plain, "8.G", { autoPoint: false }).diagnostics.some((d) => d.co
 // A pointed psalter's display: the tone once, as a line of notes, and the verses as styled
 // runs of text, with each syllable's place in the text (both units) and in the tone.
 const tone = Chant.fromTone("8.G");
-assert.equal(tone.source, "(c4) (g) (h) (j) (kr1) (j) (j) *(:) (j) (i) (j) (hr1) (g) (g) (::)");
-assert.equal(tone.layout(400).timeline().notes.length, 12);
+assert.equal(tone.source, "(c4) (g) (h) (j) (jr1) (hr) (h.) †(,) (j) (kr1) (jr) (j.) *(:) (j) (i) (j) (hr1) (gr) (g.) (::)");
+assert.equal(tone.layout(400).timeline().notes.length, 16);
 assert.throws(() => Chant.fromTone("9.z"), /no built-in tone/);
 assert.ok(Chant.fromTone("name: mine\nclef: c4\nmediant: f g hr 'g hr h\ntermination: hr g f 'g hr h").source.startsWith("(c4) (f) (g) (h)"));
 const verses = "1 Wash me thoróughly · from my wíckedness, † and cleanse me from my sín. * [Sit.] For I ac·knowledge my fáults.\n2 " + plain;

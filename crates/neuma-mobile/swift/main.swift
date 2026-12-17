@@ -81,7 +81,7 @@ let drops = runs.filter { if case .syllable(let s) = $0.kind { return s.flexDrop
 check(drops.count == 2 && runs.contains { if case .flex = $0.kind { return true } else { return false } }, "flex")
 let outside = try! psalmDisplay(text: "Wash me thoróughly · from my wíckedness, † and cleanse me from my sín. * For I ac·knowledge my fáults.", tone: "8.G", options: PsalmOptions(accents: .outsideFlex))
 check(outside.verses[0].runs.map(\.text).joined().hasPrefix("Wash me thoroughly ·\u{a0}from my wickedness,"), "accents")
-check(try! Chant.fromTone(tone: "8.G", options: ChantOptions()).layout(width: 400, options: LayoutOptions()).timeline(weights: Weights()).notes.count == 12, "tone")
+check(try! Chant.fromTone(tone: "8.G", options: ChantOptions()).layout(width: 400, options: LayoutOptions()).timeline(weights: Weights()).notes.count == 16, "tone")
 let src = "(c4) Kŷ-(g)ri(hi) (,) e(h) (::)"
 let ed = Chant(gabc: src, options: ChantOptions(font: .garamond12))
 let hyphen = ed.diagnostics().first { $0.code == "gabc::hyphen-in-syllable" }!

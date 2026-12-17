@@ -1,13 +1,16 @@
 # The Solesmes psalm tones with their usual endings, as in the Liber Usualis (1961).
 # Transcribed from the public-domain (Unlicense) tone table of jgabc:
-# https://github.com/bbloomf/jgabc
+# https://github.com/bbloomf/jgabc/blob/master/psalmtone.js (g_tones)
+# 6.F follows Liber Usualis p. 116, alternate B, extending A for trailing syllables.
+# dir uses "in dir. monasticus". Adjacent identical open slots (Tone 3's jr jr)
+# are equivalent here to a single variable-length slot.
 #
 # Each tone is a block: `name:`, `clef:`, `mediant:` and `termination:`, optionally `flex:`,
 # separated by blank lines. A formula lists one GABC neume per syllable. The first `r` neume
 # is the reciting note (the tenor): neumes before it are the intonation, and neumes after it
 # up to the first accent are preparatory syllables. A neume after `'` falls on an accented
 # syllable. A neume ending `r` takes any number of unaccented syllables, and the neumes after
-# the last accent take the last syllables. A final `.` only ends the formula.
+# the last accent take the last syllables. Final `.` and `..` are GABC morae.
 
 name: 1.D
 clef: c4
@@ -66,27 +69,27 @@ termination: hr g 'e fr f.
 
 name: 3.b
 clef: c4
-mediant: g hj jr 'k jr jr 'ih j.
+mediant: g hj jr 'k jr 'ih j.
 termination: jr h 'j jr i.
 
 name: 3.a
 clef: c4
-mediant: g hj jr 'k jr jr 'ih j.
+mediant: g hj jr 'k jr 'ih j.
 termination: jr h 'j jr ih..
 
 name: 3.a2
 clef: c4
-mediant: g hj jr 'k jr jr 'ih j.
+mediant: g hj jr 'k jr 'ih j.
 termination: jr ji hi 'h gr gh..
 
 name: 3.g
 clef: c4
-mediant: g hj jr 'k jr jr 'ih j.
+mediant: g hj jr 'k jr 'ih j.
 termination: jr ji hi 'h gr g.
 
 name: 3.g2
 clef: c4
-mediant: g hj jr 'k jr jr 'ih j.
+mediant: g hj jr 'k jr 'ih j.
 termination: jr h j i 'h gr g.
 
 name: 4.g
@@ -126,7 +129,7 @@ termination: hr 'i gr 'h fr f.
 
 name: 6.F
 clef: c4
-mediant: f gh hr 'ixi hr 'g hr h.
+mediant: f gh hr g 'h hr h.
 termination: hr f gh 'g fr f.
 
 name: 7.a
@@ -173,3 +176,8 @@ name: per
 clef: c4
 mediant: ixhi hr g ixi h 'g fr f.
 termination: gr d 'f fr ed..
+
+name: dir
+clef: c3
+mediant: hr g f 'h hr h.
+termination: hr h.

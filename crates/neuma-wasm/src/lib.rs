@@ -505,7 +505,14 @@ mod tests {
         let d = neuma_tones::PsalmDisplay::new(text, tone, &neuma_tones::PsalmOptions::default());
         let mut out = String::new();
         display_json(&mut out, &d, &Utf16Index::new(text));
-        assert!(out.starts_with(r#"{"toneLabel":"Tone 8 G","verses":[{"number":1,"sourceStart":0,"sourceEnd":44,"sourceUtf16Start":0,"sourceUtf16End":41,"runs":[{"text":"Bléssed","kind":"syllable","part":"mediant","role":"accent","accent":true,"flexDrop":false,"wordStart":true,"sourceStart":2,"sourceEnd":10,"sourceUtf16Start":2,"sourceUtf16End":9}"#), "{out}");
+        let prefix = concat!(
+            r#"{"toneLabel":"Tone 8 G","verses":[{"number":1,"sourceStart":0,"sourceEnd":44,"sourceUtf16Start":0,"sourceUtf16End":41,"runs":["#,
+            r#"{"text":"Bléss","kind":"syllable","part":"mediant","role":"accent","accent":true,"flexDrop":false,"wordStart":true,"#,
+            r#""sourceStart":2,"sourceEnd":8,"sourceUtf16Start":2,"sourceUtf16End":7},"#,
+            r#"{"text":"ed","kind":"syllable","part":"mediant","role":"ending","accent":false,"flexDrop":false,"wordStart":false,"#,
+            r#""sourceStart":8,"sourceEnd":10,"sourceUtf16Start":7,"sourceUtf16End":9}"#
+        );
+        assert!(out.starts_with(prefix), "{out}");
         assert!(
             out.contains("{\"text\":\"\u{a0}\",\"kind\":\"text\"},{\"text\":\"*\",\"kind\":\"mediant\"}"),
             "{out}"
@@ -545,13 +552,14 @@ mod tests {
         let mut out = String::new();
         setting_json(&mut out, &s.gabc, &s.notes, &s.diagnostics, &Utf16Index::new(text));
         assert!(
-            out.contains(r#""sourceStart":0,"sourceEnd":8,"sourceUtf16Start":0,"sourceUtf16End":7}"#),
+            out.contains(r#""sourceStart":0,"sourceEnd":6,"sourceUtf16Start":0,"sourceUtf16End":5}"#)
+                && out.contains(r#""sourceStart":6,"sourceEnd":8,"sourceUtf16Start":5,"sourceUtf16End":7}"#),
             "{out}"
         );
         let mut c = Chant::from_psalm(text, tone, &neuma_tones::PsalmOptions::default(), ChantOptions::default());
         assert_eq!(c.psalm_json().unwrap(), out);
         assert_eq!(c.source(), text);
         assert!(c.update("Bléssed is he * that cómeth, and is."));
-        assert!(c.psalm_json().unwrap().contains("is.(g)"), "{}", c.psalm_json().unwrap());
+        assert!(c.psalm_json().unwrap().contains("is.(g.)"), "{}", c.psalm_json().unwrap());
     }
 }
