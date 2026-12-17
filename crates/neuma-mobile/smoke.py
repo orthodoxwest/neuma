@@ -75,7 +75,7 @@ assert sum(1 for r in runs if r.kind.is_syllable() and r.kind.syllable.flex_drop
 assert shown.tone_label == "Tone 8 G" and neuma.tone_label("per") == "Tonus peregrinus"
 outside = neuma.psalm_display("Wash me thoróughly · from my wíckedness, † and cleanse me from my sín. * For I ac·knowledge my fáults.", "8.G", neuma.PsalmOptions(accents=neuma.Accents.OUTSIDE_FLEX))
 assert "".join(r.text for r in outside.verses[0].runs).startswith("Wash me thoroughly ·\u00a0from my wickedness,")
-assert len(neuma.Chant.from_tone("8.G", neuma.ChantOptions()).layout(400, neuma.LayoutOptions()).timeline(neuma.Weights()).notes) == 12
+assert len(neuma.Chant.from_tone("8.G", neuma.ChantOptions()).layout(400, neuma.LayoutOptions()).timeline(neuma.Weights()).notes) == 16
 
 # Editors: fixes, UTF-16 offsets, and links between the source and the score.
 src = "(c4) Kŷ-(g)ri(hi) (,) e(h) (::)"

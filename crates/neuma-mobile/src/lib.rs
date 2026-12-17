@@ -693,9 +693,8 @@ impl Chant {
     }
 
     /// A psalm tone (a built-in name such as `8.G`, or a tone block) as one line of notes
-    /// with no words, as a pointed psalter prints it above the psalm: the intonation, the
-    /// mediant's cadence, a bar, and the termination's. Draw [`psalm_display`]'s verses
-    /// under it.
+    /// showing the intonation, flex, mediant and termination. Draw [`psalm_display`]'s
+    /// verses under it.
     #[uniffi::constructor]
     pub fn from_tone(tone: String, options: ChantOptions) -> Result<Arc<Chant>, ToneError> {
         let gabc = tone_from(&tone)?.gabc();
@@ -1220,7 +1219,7 @@ pub struct HalfPointing {
     /// Index of the verse in the text.
     pub verse: i32,
     pub part: VersePart,
-    /// The model's probability for its choice, 0 to 1; below about 0.8 it is worth checking.
+    /// Confidence from 0 to 1. A flex placed by lexical stress gets 1.
     pub confidence: f32,
     /// The half already carried marks, which were kept.
     pub kept: bool,
@@ -1237,7 +1236,7 @@ pub struct HalfPointing {
 pub struct Pointing {
     /// The pointed text, in the same markup `psalm` reads.
     pub text: String,
-    /// Each verse's mediant and termination, in order.
+    /// Each verse's optional flex, mediant and termination, in order.
     pub halves: Vec<HalfPointing>,
     pub diagnostics: Vec<Diagnostic>,
 }

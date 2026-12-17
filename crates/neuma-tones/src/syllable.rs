@@ -113,7 +113,9 @@ fn suffix_start(l: &[char], groups: &[(usize, usize)]) -> Option<usize> {
 /// The length of a word heading a compound ("there-fore", "with-in", "house-hold"), when
 /// what follows sounds as a word of its own.
 fn compound_head(word: &str) -> Option<usize> {
-    const HEADS: &[&str] = &["there", "where", "fore", "some", "whole", "house", "bride", "false", "safe", "with"];
+    const HEADS: &[&str] = &[
+        "there", "where", "fore", "some", "whole", "house", "brides", "bride", "false", "safe", "with",
+    ];
     let head = HEADS.iter().find(|h| word.len() > h.len() + 1 && word.starts_with(*h))?;
     let rest = &word[head.len()..];
     let first = rest.chars().next()?;
@@ -250,11 +252,18 @@ fn nuclei(word: &str) -> Vec<(usize, usize)> {
         }
     }
     let mut k = 1;
-    while k + 1 < groups.len() + 1 && k < groups.len() {
+    while k + 1 < groups.len() {
         let (s, e) = groups[k];
-        let rest: String = l[e..].iter().collect();
-        let suffix = ["ment", "ly", "ful", "ness", "less"].iter().any(|x| rest.starts_with(x));
-        if e - s == 1 && l[s] == 'e' && suffix && s > 0 && !is_vowel(l[s - 1]) && k + 1 < groups.len() {
+        let rest = &word[e..];
+        // The e belongs to the root in "element", but is silent in "judge-ment".
+        let suffix = match rest {
+            r if r.starts_with("ment") => !matches!(
+                &word[..e],
+                "ele" | "imple" | "supple" | "comple" | "incre" | "incle" | "decre" | "vehe" | "tene"
+            ),
+            _ => ["ly", "ful", "ness", "less"].iter().any(|x| rest.starts_with(x)),
+        };
+        if e - s == 1 && l[s] == 'e' && suffix && s > 0 && !is_vowel(l[s - 1]) {
             groups.remove(k);
         } else {
             k += 1;
@@ -394,7 +403,14 @@ fn exception(word: &str) -> Option<&'static [usize]> {
         "alien" | "aliens" => &[1, 3],
         "fiery" => &[2, 3],
         "moab" => &[2],
-        "cassia" => &[3, 4],
+        "cassia" => &[3, 5],
+        "sacrifice" => &[3, 5],
+        "sacrifices" => &[3, 5, 7],
+        "sacred" | "kindred" | "hundred" => &[3],
+        // The psalter sings these adjectives with a sounded -ed.
+        "blessed" | "learned" => &[5],
+        "cursed" => &[4],
+        "aged" => &[2],
         "business" => &[4],
         "marriage" => &[3],
         "create" => &[3],
@@ -426,6 +442,28 @@ mod tests {
     fn common_words() {
         let mut bad = Vec::new();
         for (w, want) in [
+            ("cassia", "cas-si-a"),
+            ("sacred", "sac-red"),
+            ("sacrifice", "sac-ri-fice"),
+            ("sacrifices", "sac-ri-fi-ces"),
+            ("blessed", "bless-ed"),
+            ("kindred", "kin-dred"),
+            ("hundred", "hun-dred"),
+            ("cursed", "curs-ed"),
+            ("aged", "ag-ed"),
+            ("learned", "learn-ed"),
+            ("bridesmaid", "brides-maid"),
+            ("bridesmaids", "brides-maids"),
+            ("bridegroom", "bride-groom"),
+            ("element", "e-le-ment"),
+            ("implement", "im-ple-ment"),
+            ("supplement", "sup-ple-ment"),
+            ("complement", "com-ple-ment"),
+            ("increment", "in-cre-ment"),
+            ("inclement", "in-cle-ment"),
+            ("decrement", "de-cre-ment"),
+            ("vehement", "ve-he-ment"),
+            ("tenement", "te-ne-ment"),
             ("mercy", "mer-cy"),
             ("goodness", "good-ness"),
             ("wickedness", "wick-ed-ness"),

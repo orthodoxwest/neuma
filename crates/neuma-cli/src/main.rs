@@ -282,7 +282,7 @@ fn run(cmd: &str, args: &[String]) -> Result<ExitCode, ExitCode> {
     if cmd == "tones" {
         for t in neuma_tones::Tone::builtin() {
             let line = out!(
-                "{:<6} {}  mediant: {}  termination: {}",
+                "{:<12} {}  mediant: {}  termination: {}",
                 t.name,
                 t.clef_gabc(),
                 t.mediant,

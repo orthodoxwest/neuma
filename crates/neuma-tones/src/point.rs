@@ -18,6 +18,7 @@
 //! ("café") counts as a mark, since it is how the markup writes an accent.
 
 use std::collections::HashMap;
+use std::fmt::{Arguments, Write};
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -35,8 +36,9 @@ pub struct HalfPointing {
     pub verse: usize,
     /// Which half-verse (or the flex) it is.
     pub part: VersePart,
-    /// The model's probability for the chosen pointing, from 0 to 1; 1 for a half that was
-    /// kept as written, and 0 for one too short for the tone, which accents every syllable.
+    /// The model's probability for the chosen pointing, from 0 to 1. A half kept as written,
+    /// an unaccented cadence or a flex placed by lexical stress gets 1. A half too short
+    /// for the tone gets 0 and accents every syllable.
     pub confidence: f32,
     /// The half already carried marks, which were kept.
     pub kept: bool,
@@ -62,8 +64,7 @@ pub struct Pointing {
     /// The text with the marks added, a verse a line, in the markup [`psalm`](crate::psalm())
     /// reads: pointing it again gives the same text.
     pub text: String,
-    /// The mediant and termination of each verse, in order. A flex is never pointed: its
-    /// cadence falls on the last syllable before the `†`.
+    /// Each verse's optional flex, mediant and termination, in order.
     pub halves: Vec<HalfPointing>,
     /// Problems reading the text, with spans in it.
     pub diagnostics: Vec<Diagnostic>,
@@ -90,7 +91,7 @@ pub(crate) fn point_parsed(text: &Pointed, tone: &Tone) -> (Pointed, Vec<HalfPoi
     for (vi, verse) in out.verses.iter_mut().enumerate() {
         for part in &mut verse.parts {
             let cadence = match part.kind {
-                VersePart::Flex => continue,
+                VersePart::Flex => &tone.flex,
                 VersePart::Mediant => &tone.mediant,
                 VersePart::Termination => &tone.termination,
             };
@@ -113,6 +114,9 @@ pub(crate) fn point_parsed(text: &Pointed, tone: &Tone) -> (Pointed, Vec<HalfPoi
     (out, halves)
 }
 
+/// A final accent can have at most four syllables after it.
+const FINAL_WINDOW: usize = 5;
+
 /// Marks one unpointed half and returns the confidence.
 fn point_part(part: &mut Part, cadence: &Cadence, zero: bool) -> f32 {
     let accents = cadence.accents();
@@ -121,23 +125,40 @@ fn point_part(part: &mut Part, cadence: &Cadence, zero: bool) -> f32 {
         return 1.0;
     }
     let ctx = Context::new(part);
+    let ok = accentable(part);
+    if part.kind == VersePart::Flex && accents == 1 {
+        // A flex drops after the last primary stress. Skip weak final words
+        // ("save me"), but let a final strong monosyllable hold both notes.
+        // Stay within the last clause. Punctuation on the final syllable ends this clause.
+        let start = n.saturating_sub(FINAL_WINDOW);
+        let start = (start..n - 1).rfind(|&i| ctx.pauses[i]).map_or(start, |i| i + 1);
+        let at = (start..n)
+            .rfind(|&i| ok[i] && ctx.strong(i))
+            .or_else(|| (start..n).rfind(|&i| ok[i]));
+        if let Some(i) = at {
+            let s = &mut part.syllables[i];
+            s.accent = true;
+            s.text = with_acute(&s.text);
+        }
+        return 1.0;
+    }
     let tag = tag(part.kind, accents, zero);
     let shape = shape(&tag, cadence);
-    let ok = accentable(part);
     let w = weights();
-    let mut scored: Vec<(f32, Vec<usize>)> = candidates(&ok, accents)
+    let mut key = String::new();
+    let scored: Vec<(f32, Vec<usize>)> = candidates(&ok, accents)
         .into_iter()
         .map(|c| {
-            (
-                features(&ctx, &c, &tag, &shape)
-                    .iter()
-                    .map(|f| w.get(f.as_str()).copied().unwrap_or(0.0))
-                    .sum(),
-                c,
-            )
+            let mut score = 0.0;
+            features(&ctx, &c, &tag, &shape, |feature| {
+                key.clear();
+                let _ = key.write_fmt(feature);
+                score += w.get(key.as_str()).copied().unwrap_or(0.0);
+            });
+            (score, c)
         })
         .collect();
-    let (confidence, chosen) = match scored.iter().cloned().reduce(|a, b| if b.0 > a.0 { b } else { a }) {
+    let (confidence, chosen) = match scored.iter().reduce(|a, b| if b.0 > a.0 { b } else { a }) {
         Some((best, c)) => {
             let t = temperature();
             // `exp` can differ in its last bits between platforms' libms. Only the confidence
@@ -145,7 +166,7 @@ fn point_part(part: &mut Part, cadence: &Cadence, zero: bool) -> f32 {
             // would change the confidences already reported by an ulp or so; keep the libm's.
             #[allow(clippy::disallowed_methods)]
             let total: f32 = scored.iter().map(|(s, _)| ((s - best) / t).exp()).sum();
-            (1.0 / total, c)
+            (1.0 / total, c.clone())
         }
         // Fewer syllables than accents: every syllable that can takes one (the last if none
         // can), and the tone's missing accents are left out.
@@ -154,7 +175,6 @@ fn point_part(part: &mut Part, cadence: &Cadence, zero: bool) -> f32 {
             (0.0, if all.is_empty() { vec![n - 1] } else { all })
         }
     };
-    scored.clear();
     for &a in &chosen {
         let s = &mut part.syllables[a];
         s.accent = true;
@@ -221,7 +241,14 @@ pub fn fit_halves(text: &str, tone: &Tone) -> Vec<FitHalf> {
                 verse: vi,
                 part: part.kind,
                 chosen: all.iter().position(|c| *c == hand),
-                candidates: all.iter().map(|c| features(&ctx, c, &tag, &shape)).collect(),
+                candidates: all
+                    .iter()
+                    .map(|c| {
+                        let mut keys = Vec::new();
+                        features(&ctx, c, &tag, &shape, |feature| keys.push(feature.to_string()));
+                        keys
+                    })
+                    .collect(),
             });
         }
     }
@@ -258,7 +285,7 @@ fn ends_on_tenor(c: &Cadence) -> bool {
     };
     c.accents() == 1
         && c.slots[at + 1..].iter().all(|s| match s {
-            Slot::Fixed(n) | Slot::Open(n) => *n == c.tenor,
+            Slot::Fixed(n) | Slot::Open(n) => n.trim_end_matches('.') == c.tenor,
             Slot::Accent(_) => false,
         })
 }
@@ -304,7 +331,7 @@ fn candidates(ok: &[bool], accents: usize) -> Vec<Vec<usize>> {
     fn walk(from: usize, ok: &[bool], left: usize, cur: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
         let n = ok.len();
         if left == 0 {
-            if cur.last().is_some_and(|&l| n - 1 - l <= 4) {
+            if cur.last().is_some_and(|&l| n - l <= FINAL_WINDOW) {
                 out.push(cur.clone());
             }
             return;
@@ -368,37 +395,37 @@ impl Context {
         Context { classes, pauses, word_of }
     }
 
-    fn class(&self, i: Option<usize>, edge: &str) -> String {
-        match i.and_then(|i| self.classes.get(i)) {
-            Some(c) => c.clone(),
-            None => edge.to_string(),
-        }
+    fn class<'a>(&'a self, i: Option<usize>, edge: &'a str) -> &'a str {
+        i.and_then(|i| self.classes.get(i)).map_or(edge, String::as_str)
+    }
+
+    fn strong(&self, i: usize) -> bool {
+        matches!(self.classes[i].as_str(), "M" | "P1")
     }
 }
 
-fn features(ctx: &Context, acc: &[usize], tag: &str, shape: &str) -> Vec<String> {
+// Scoring reuses one key buffer. Only training needs to keep the feature strings.
+fn features(ctx: &Context, acc: &[usize], tag: &str, shape: &str, mut emit: impl FnMut(Arguments<'_>)) {
     let n = ctx.classes.len();
     let last = acc[acc.len() - 1];
     let after = (n - 1 - last).min(4);
     // Stressed syllables passed over: after the last accent, and between two accents.
-    let strong = |r: Range<usize>| ctx.classes[r].iter().filter(|c| *c == "M" || *c == "P1").count().min(2);
-    let mut f = vec![
-        format!("after|{tag}|{after}"),
-        format!("fin|{tag}|{}|{after}", ctx.class(Some(n - 1), "END")),
-        format!("skip|{tag}|{}", strong(last + 1..n)),
-        // The cadence's own shape: how many preparatory syllables, where its accents fall.
-        format!("safter|{shape}|{after}"),
-        format!("scls|{shape}|{}", ctx.class(Some(last), "END")),
-    ];
+    let strong = |r: Range<usize>| r.filter(|&i| ctx.strong(i)).count().min(2);
+    emit(format_args!("after|{tag}|{after}"));
+    emit(format_args!("fin|{tag}|{}|{after}", ctx.class(Some(n - 1), "END")));
+    emit(format_args!("skip|{tag}|{}", strong(last + 1..n)));
+    // The cadence's own shape: how many preparatory syllables, where its accents fall.
+    emit(format_args!("safter|{shape}|{after}"));
+    emit(format_args!("scls|{shape}|{}", ctx.class(Some(last), "END")));
     for (j, &a) in acc.iter().enumerate() {
         let role = if j + 1 == acc.len() { 'L' } else { 'F' };
         let c = ctx.class(Some(a), "END");
-        f.push(format!("cls|{role}|{c}"));
-        f.push(format!("nxt|{role}|{}", ctx.class(Some(a + 1), "END")));
-        f.push(format!("prv|{role}|{}", ctx.class(a.checked_sub(1), "BEG")));
-        f.push(format!("tag|{role}|{tag}|{c}"));
-        f.push(format!("pause|{role}|{}", u8::from(ctx.pauses[a])));
-        f.push(format!(
+        emit(format_args!("cls|{role}|{c}"));
+        emit(format_args!("nxt|{role}|{}", ctx.class(Some(a + 1), "END")));
+        emit(format_args!("prv|{role}|{}", ctx.class(a.checked_sub(1), "BEG")));
+        emit(format_args!("tag|{role}|{tag}|{c}"));
+        emit(format_args!("pause|{role}|{}", u8::from(ctx.pauses[a])));
+        emit(format_args!(
             "lastword|{role}|{}|{}",
             u8::from(ctx.word_of[a] == ctx.word_of[n - 1]),
             (n - 1 - a).min(4)
@@ -406,11 +433,10 @@ fn features(ctx: &Context, acc: &[usize], tag: &str, shape: &str) -> Vec<String>
     }
     for pair in acc.windows(2) {
         let gap = (pair[1] - pair[0] - 1).min(4);
-        f.push(format!("gap|{tag}|{gap}"));
-        f.push(format!("sgap|{shape}|{gap}"));
-        f.push(format!("skipmid|{tag}|{}", strong(pair[0] + 1..pair[1])));
+        emit(format_args!("gap|{tag}|{gap}"));
+        emit(format_args!("sgap|{shape}|{gap}"));
+        emit(format_args!("skipmid|{tag}|{}", strong(pair[0] + 1..pair[1])));
     }
-    f
 }
 
 /// The fitted weights, keyed by feature.
@@ -430,17 +456,17 @@ fn weights() -> &'static HashMap<&'static str, f32> {
 
 /// Words that are unstressed unless the rhythm needs them: articles, pronouns, prepositions,
 /// conjunctions and auxiliary verbs.
+const FUNCTIONS: &[&str] = &[
+    "a", "all", "am", "an", "and", "are", "art", "as", "at", "be", "been", "but", "by", "can", "could", "did", "do", "dost", "doth", "for",
+    "from", "had", "has", "hath", "have", "he", "her", "here", "hers", "him", "his", "how", "i", "if", "in", "is", "it", "its", "let",
+    "may", "me", "might", "mine", "must", "my", "no", "nor", "not", "o", "of", "oh", "on", "or", "our", "ours", "out", "shall", "shalt",
+    "she", "should", "so", "than", "that", "the", "thee", "their", "theirs", "them", "then", "there", "these", "they", "thine", "this",
+    "those", "thou", "thy", "to", "up", "us", "was", "we", "were", "what", "when", "where", "which", "who", "whom", "whose", "why", "will",
+    "wilt", "with", "would", "ye", "yea", "you", "your", "yours",
+];
+
 fn is_function(word: &str) -> bool {
-    const WORDS: &[&str] = &[
-        "a", "all", "also", "am", "an", "and", "are", "art", "as", "at", "be", "been", "being", "but", "by", "can", "could", "did", "do",
-        "dost", "doth", "even", "for", "from", "had", "has", "hath", "have", "he", "her", "here", "hers", "him", "his", "how", "i", "if",
-        "in", "into", "is", "it", "its", "let", "may", "me", "might", "mine", "must", "my", "no", "nor", "not", "o", "of", "oh", "on",
-        "or", "our", "ours", "out", "shall", "shalt", "she", "should", "so", "than", "that", "the", "thee", "their", "theirs", "them",
-        "then", "there", "these", "they", "thine", "this", "those", "thou", "thy", "to", "unto", "up", "upon", "us", "was", "we", "were",
-        "what", "when", "where", "which", "who", "whom", "whose", "why", "will", "wilt", "with", "would", "ye", "yea", "you", "your",
-        "yours",
-    ];
-    WORDS.binary_search(&word).is_ok()
+    FUNCTIONS.binary_search(&word).is_ok()
 }
 
 /// Stress digits for each of a word's `n` sung syllables: `1` primary, `2` secondary, `0` none.
@@ -494,18 +520,18 @@ fn lookup(word: &str) -> Option<&'static str> {
 }
 
 /// The syllable with an acute on its first vowel ("Lord" → "Lórd"), passing over a
-/// consonantal y ("yóuth") and the u after q ("quéen").
+/// consonantal y ("yóuth") and a glide u ("quéen", "guílt").
 fn with_acute(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     let mut done = false;
     let chars: Vec<char> = text.chars().collect();
-    let vowel = |c: char| matches!(c.to_ascii_lowercase(), 'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'æ');
+    let vowel = |c: char| matches!(c.to_ascii_lowercase(), 'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'æ' | 'Æ' | 'œ' | 'Œ');
     for (i, &c) in chars.iter().enumerate() {
         let prev = i.checked_sub(1).map(|j| chars[j].to_ascii_lowercase());
         let next = chars.get(i + 1).copied();
         let consonant = match c.to_ascii_lowercase() {
             'y' => next.is_some_and(vowel) && !prev.is_some_and(vowel),
-            'u' => prev == Some('q') && next.is_some_and(vowel),
+            'u' => matches!(prev, Some('q' | 'g')) && next.is_some_and(vowel),
             _ => false,
         };
         if !done && !consonant {
@@ -524,6 +550,10 @@ fn with_acute(text: &str) -> String {
                 'Y' => Some('Ý'),
                 'æ' => Some('ǽ'),
                 'Æ' => Some('Ǽ'),
+                'œ' | 'Œ' => {
+                    out.push(c);
+                    Some('\u{301}')
+                }
                 _ => None,
             };
             if let Some(a) = accented {
@@ -552,6 +582,39 @@ mod tests {
 
     fn tone(name: &str) -> &'static Tone {
         Tone::named(name).unwrap()
+    }
+
+    #[test]
+    fn flex_chooses_the_last_primary_stress_and_keeps_hand_marks() {
+        for (plain, marked) in [
+            ("no sacrifice", "no sácrifice"),
+            ("misery", "mísery"),
+            ("deliverance", "delíverance"),
+            ("mercy", "mércy"),
+            ("save me", "sáve me"),
+            ("save me,", "sáve me,"),
+            ("the Lord, with him", "the Lord, with hím"),
+            (
+                "And the Lord was with him in all that he did",
+                "And the Lord was with him in all that he díd",
+            ),
+            ("the Lord", "the Lórd"),
+            ("me", "mé"),
+            ("no sac-ri-fice", "no sác-ri-fice"),
+            ("de-li-ve-rance", "de-lí-ve-rance"),
+        ] {
+            let text = format!("{plain} † give thanks * unto the Lord");
+            let p = point(&text, tone("8.G"));
+            assert!(p.text.starts_with(&format!("{marked} †")), "{}", p.text);
+            assert_eq!(p.halves[0].part, VersePart::Flex);
+            assert_eq!(&text[p.halves[0].span.clone()], plain);
+            assert!(!p.halves[0].kept);
+            let again = point(&p.text, tone("8.G"));
+            assert!(again.halves[0].kept);
+            assert_eq!(again.text, p.text);
+        }
+        let p = point("save mé † give thanks * unto the Lord", tone("8.G"));
+        assert!(p.halves[0].kept && p.text.starts_with("save mé †"));
     }
 
     #[test]
@@ -600,6 +663,17 @@ mod tests {
         assert_eq!(with_acute("youth"), "yóuth");
         assert_eq!(with_acute("Yea"), "Yéa");
         assert_eq!(with_acute("queen"), "quéen");
+        for (word, marked) in [
+            ("guilt", "guílt"),
+            ("guide", "guíde"),
+            ("GUARD", "GUÁRD"),
+            ("cœur", "cœ\u{301}ur"),
+            ("Œ", "Œ\u{301}"),
+            ("Æ", "Ǽ"),
+        ] {
+            assert_eq!(with_acute(word), marked);
+            assert_eq!(crate::apply::strip_acutes(marked), word);
+        }
         assert_eq!(with_acute("ye"), "yé");
         assert_eq!(with_acute("my"), "mý");
         assert_eq!(with_acute("psst"), "p\u{301}sst");
@@ -639,8 +713,10 @@ mod tests {
 
     #[test]
     fn function_words_are_sorted() {
-        let words = ["a", "all", "yours", "unto", "the"];
+        assert!(FUNCTIONS.is_sorted());
+        let words = ["a", "all", "yours", "the"];
         assert!(words.iter().all(|w| is_function(w)));
         assert!(!is_function("lord"));
+        assert!(FUNCTIONS.iter().all(|word| crate::syllable::split_points(word).is_empty()));
     }
 }
