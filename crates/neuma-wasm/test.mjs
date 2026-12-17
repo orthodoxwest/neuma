@@ -2,6 +2,26 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { init, Chant, DEFAULT_WEIGHTS, Page, engineStats, noteAtTime, point, psalm, psalmDisplay, setLayoutBudget, setLyricMetrics, summarize, toneLabel, toneNames } from "./dist/neuma.mjs";
+import { stripComments } from "./build.mjs";
+
+// Only comments between tokens disappear. Keep line breaks that affect return,
+// raw template whitespace, and slashes in both regular expressions and strings.
+{
+  const literals = [
+    String.raw`const url = "https://example.org/\"/*ok*/";`,
+    String.raw`const path = 'a\\b\'//c';`,
+    String.raw`const match = /https?:\/\/[a-z/]+[/*]/gi;`,
+    String.raw`if (match) /[//]/.test(url);`,
+    "if (match) {} /[/*]/.test(url);",
+    "const x = π / 2; const y = obj.return / 2;",
+    String.raw`const ratio = (a + b) / c / 2;`,
+    "const message = `// raw\\`\n\n\n${`/* nested */ ${ { x: '//'}.x }`}`;",
+  ];
+  const input = literals.join(" // remove\n\n/** remove */\n").replace("{ x:", "{/*remove*/x:");
+  assert.equal(stripComments(input), literals.join("\n") + "\n");
+  assert.equal(stripComments("return/*a\nb*/1; // c"), "return\n1;\n");
+  assert.equal(stripComments("let/**/x = 1;"), "let x = 1;\n");
+}
 
 await init();
 const gabc = readFileSync(new URL("../neuma/tests/corpus/psalm-134.gabc", import.meta.url), "utf8");
@@ -659,7 +679,7 @@ assert.deepEqual(engineStats().budget, { current: 64, stale: 2 });
   }
   await external.init(readFileSync(new URL("./dist/neuma.wasm", import.meta.url)));
   assert.equal(new external.Chant(gabc).layout(500).svg, chant.layout(500).svg);
-  assert.ok(readFileSync(new URL("./dist/neuma-external.mjs", import.meta.url)).length < 100_000);
+  assert.ok(readFileSync(new URL("./dist/neuma-external.mjs", import.meta.url)).length < 25_000);
 }
 
 // The types declare what the module exports, no more and no less.

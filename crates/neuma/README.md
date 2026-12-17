@@ -56,8 +56,8 @@ coordinate system and the pipeline under `Chant`. Every diagnostic code is liste
 | --- | --- | --- |
 | `svg` | yes | `Layout::svg` and the SVG writer |
 | `fonts` | yes | both built-in EB Garamond metrics tables (`font-google` and `font-garamond12`) |
-| `font-google` | through `fonts` | the table for the EB Garamond Google Fonts serves (about 85 KB) |
-| `font-garamond12` | through `fonts` | the table for the EB Garamond 12 release (about 23 KB) |
+| `font-google` | through `fonts` | the table for the EB Garamond Google Fonts serves (about 45 KB) |
+| `font-garamond12` | through `fonts` | the table for the EB Garamond 12 release (about 12 KB) |
 | `json` | no | `neuma::json`: the outputs as the JSON the browser module and the CLI give |
 
 The crate has no dependencies. Without a metrics table lyrics are measured roughly; a table of

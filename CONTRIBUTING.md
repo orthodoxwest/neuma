@@ -30,7 +30,7 @@ node crates/neuma-wasm/test.mjs
 
 CI builds it with wasm-opt (`npm install binaryen@132.0.0`, then `node
 crates/neuma-wasm/build.mjs node_modules/binaryen/bin/wasm-opt`) and fails if
-`dist/neuma.mjs` grows past its budget, 470 KiB (`NEUMA_MJS_BUDGET` in
+`dist/neuma.mjs` grows past its budget, 435 KiB (`NEUMA_MJS_BUDGET` in
 [ci.yml](.github/workflows/ci.yml)). If a change needs more, raise the budget in the same pull
 request and say why.
 

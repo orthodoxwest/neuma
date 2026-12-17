@@ -133,6 +133,34 @@ fn glyph_outlines_are_absolute_paths() {
 }
 
 #[test]
+fn lyric_fonts_follow_the_build_and_custom_tables_always_work() {
+    let page = |font| {
+        Chant::new(
+            KYRIE.into(),
+            ChantOptions {
+                font: Some(font),
+                ..Default::default()
+            },
+        )
+        .layout(600.0, options())
+        .page()
+    };
+    let google = page(LyricFont::Google);
+    assert_eq!(
+        google == page(LyricFont::Garamond12),
+        !cfg!(all(feature = "font-google", feature = "font-garamond12"))
+    );
+    let mut face = neuma::metrics::FaceMetrics::new(false, false, [0; 32], 0.8, 0.2);
+    face.set_advance('y', 2.0);
+    let table = neuma::MetricsTable { faces: vec![face] };
+    assert!(set_lyric_metrics(table.to_bytes()));
+    let custom = page(LyricFont::Custom);
+    assert_ne!(custom, google);
+    assert!(!set_lyric_metrics(vec![]));
+    assert_eq!(page(LyricFont::Custom), custom);
+}
+
+#[test]
 fn bad_options_keep_defaults() {
     let c = Chant::new(
         KYRIE.to_string(),
@@ -204,6 +232,8 @@ fn record_defaults_match_the_engine() {
         [1.0, 2.0, 1.5, 0.5, 0.5, 1.0, 2.0, 3.0, 2.0, 1.0]
     );
     let engine = neuma::ChantOptions::default();
+    #[cfg(all(feature = "font-garamond12", not(feature = "font-google")))]
+    let engine = engine.with_font(neuma::LyricFont::Garamond12);
     assert_eq!(neuma::ChantOptions::from(ChantOptions::default()), engine);
     assert_eq!(engine.style.lyric_size, 2.45);
     assert_eq!(engine.style.initial, neuma::Initial::Lines(1));
@@ -213,8 +243,8 @@ fn record_defaults_match_the_engine() {
         neuma::LayoutOptions::default()
     );
     assert_eq!(neuma::LayoutOptions::default().scale, 6.0);
-    let psalm = neuma_tones::PsalmOptions::default();
-    assert!(psalm.auto_point && PsalmOptions::default().auto_point);
+    #[cfg(feature = "tones")]
+    assert!(neuma_tones::PsalmOptions::default().auto_point && PsalmOptions::default().auto_point);
 }
 
 #[test]
@@ -240,6 +270,7 @@ fn summaries_and_previews() {
     assert!(timeline(&preview).notes.iter().all(|n| n.line == 0));
 }
 
+#[cfg(feature = "tones")]
 #[test]
 fn sets_psalms() {
     let text =
@@ -278,7 +309,7 @@ fn sets_psalms() {
     assert_eq!(c.psalm().unwrap().notes.len(), s.notes.len() - 2);
     assert!(c.psalm().unwrap().gabc.contains("great"));
     assert!(chant("(c4) a(g)").psalm().is_none());
-    assert!(
+    assert_eq!(
         Chant::from_psalm(
             "Lord ! * God ?".into(),
             "1.D".into(),
@@ -288,7 +319,8 @@ fn sets_psalms() {
         .unwrap()
         .diagnostics()
         .iter()
-        .any(|d| d.code == "point::unsure")
+        .any(|d| d.code == "point::unsure"),
+        cfg!(feature = "pointing")
     );
     let never = PsalmOptions {
         intone: Some(Intone::Never),
@@ -306,6 +338,7 @@ fn sets_psalms() {
     assert!(tone_names().contains(&"8.G".to_string()));
 }
 
+#[cfg(feature = "pointing")]
 #[test]
 fn points_psalms() {
     let plain = "O come, let us sing unto the Lord * let us heartily rejoice in the strength of our salvation.";
@@ -333,6 +366,7 @@ fn points_psalms() {
     ));
 }
 
+#[cfg(feature = "tones")]
 #[test]
 fn displays_a_pointed_psalm() {
     let text = "1 Wash me thoróughly · from my wíckedness, † and cleanse me from my sín. * [Sit.] For I ac·knowledge my fáults.";

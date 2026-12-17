@@ -43,6 +43,17 @@ cargo run -p neuma-mobile --features bindgen --bin uniffi-bindgen -- \
   generate --library target/debug/libneuma_mobile.so --language kotlin --out-dir out
 ```
 
+For a smaller build, pass `--no-default-features` and select features with
+`--features` on both the target and host library builds. Generate bindings from the
+matching host library, since omitted tone and pointing APIs disappear from the bindings.
+
+- `fonts` (default) includes `font-google` and `font-garamond12`. With just one,
+  both built-in choices use that font. With neither, lyrics use approximate measurements.
+  Custom metrics work in every build.
+- `tones` adds psalm setting and display for hand-pointed text.
+- `pointing` (default) includes `tones` and adds automatic pointing and the
+  `point` and `pointWithTone` functions. Without it, `autoPoint` has no effect.
+
 The library leaves out what an app doesn't use (the SVG writer). For a smaller library, build
 it with link-time optimization in the app's release profile, `lto = "fat"` and
 `codegen-units = 1`: about 12% smaller, and about as fast (engraving about 5% faster, line
