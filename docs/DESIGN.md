@@ -28,8 +28,8 @@ diagnostic code in [diagnostics.md](diagnostics.md).
    the same width, options and metrics table they produce the same line breaks and
    coordinates.
 2. **Reflow.** Layout runs at the real column width and is cheap enough to redo on every
-   resize, rotation or text-size change. Reading and engraving happen once; only line
-   breaking is redone.
+   resize, rotation or text-size change. Reading and engraving happen once; only the
+   width-dependent layout is redone.
 3. **Renderer-neutral output.** The engine never draws. It returns positioned glyphs,
    rectangles and text runs; an SVG writer ships with it, and apps map the list onto their
    own canvases.
@@ -78,7 +78,7 @@ tools/
   gen-glyphs/      exsurge's Glyphs.js to crates/neuma/src/glyphs/table.rs (checked in).
   corpus/          the nightly GregoBase run's extraction script and expected counts.
   readme/          draws the README's images with neuma, and doctests the READMEs.
-fuzz/              cargo-fuzz targets: parse, layout, round_trip.
+fuzz/              cargo-fuzz targets: parse, layout, metrics, tones, round_trip.
 ```
 
 The workspace uses edition 2024 and builds on Rust 1.95 and later (the workspace's
@@ -220,13 +220,22 @@ treatments:
 - **Unsupported** with a `warning`, then recovery: what can be drawn is drawn, such as the
   bare pitches of a construct as puncta.
 
-[diagnostics.md](diagnostics.md) lists each accepted and unsupported construct by its code.
-Everything else in the format is drawn: headers (with neuma's recovery for a missing `;`),
-styled lyrics and special characters, centering overrides, `<eu>` and `<nlba>`, every note
-shape, liquescents, initio debilis, cavum, quadratum, alterations (soft and parenthesized),
-morae, episemata, ictus marks, signs above the staff (accents, circles and musica ficta),
-custodes, every space and bar (Dominican bars included), clef changes and written line
-breaks with their custos suffixes.
+See [diagnostics.md](diagnostics.md) for exceptions and recovery. The reader preserves
+headers, styled lyrics, centering overrides, note groups, spaces, Dominican and other
+bars, clef changes and written breaks. The engraver handles liquescents, initio debilis,
+cavum, ictus marks and signs above the staff (`r1`–`r8`, including musica ficta).
+
+| GABC | Engraving |
+| --- | --- |
+| `@`, `@[…]` | Fuse the next note to its predecessor (`g@h`) or join a group without gaps (`@[gihg]`). |
+| `q`, `W`, `O` | Pes quadratus, quilisma quadratum and oriscus scapus (a stemmed oriscus). |
+| `_3`, `_4`, `_5` | Short horizontal episema aligned left, center or right. |
+| `_0_1` | Two episemata, one below and one above. |
+| `.0.1` | A double mora with independently placed dots, first below and then above. |
+| `x?`, `y?`, `#?` | Parenthesized flat, natural and sharp. |
+| `<alt>…</alt>`, lyric `~` | Styled text above the staff and a lyric undertie (‿). |
+| `initial-style:` | Automatic drop-cap height of 0, 1 or 2 staves. An explicit initial option takes precedence. |
+| `<eu>…</eu>` | Keep the Euouae together at natural spacing and suppress the preceding line’s automatic custos. |
 
 **Line breaking.** Breaks fall between syllables and at spaces inside the notes. As in
 GregorioTeX (`\gresetunbreakablesyllablenotes{10}{4}{4}`), a syllable of ten or more notes
@@ -236,8 +245,8 @@ ends and `Z` leaves it ragged, and `+` or `-` forces or suppresses its custos. O
 `<nlba>` and `<eu>` regions and `!` before a space forbid a break. A line that can't end within the
 width ends at its last forbidden break rather than running past it. The gaps inside
 `<eu>` stay at their natural widths. A line ending just before the block omits its
-custos unless explicitly requested. A mid-line clef change announces the next note
-in the old clef when that pitch fits the staff.
+custos unless explicitly requested. Before a mid-line clef change, an automatic custos announces the
+next note in the old clef when that pitch fits the staff.
 
 A line seldom starts with a bar. GregorioTeX never breaks before one (`\GreNoBreak` before
 a syllable whose first bar or note is a bar); here such a break costs ten lines' worth of
@@ -259,6 +268,12 @@ before its verse, a verse number (`2.`), or a rubric (`<i>Ps.</i>`, `Ant.`, `T. 
 may start with it, and a break after it costs the same ten lines, since it would leave the
 text at the end of a line. GregorioTeX keeps even these at the line's end. A break the score
 writes (`z`, `Z`) holds either way.
+
+**Phrase lines.** With `phrase_lines`, half, full and double bars end a line where
+possible. Each staff ends at its ink, with at most 25% stretch. Long phrases split
+at lighter bars or balance across lines, keeping words together where possible. A
+one-staff initial can narrow to fit the first phrase. For ordinary line breaking,
+`short_last_staff` trims just the final ragged staff.
 
 **Bar spacing.** A bar standing in a syllable of its own keeps GregorioTeX's standalone bar
 spacing from the notes either side: 0.2323 cm (1.61 staff spaces) for a half, full or double
@@ -300,10 +315,11 @@ under MIT and Apache.
 
 ## Display list and SVG
 
-A `DisplayList` holds the layout's size, each line's box (top, bottom, staff center and lyric
-baseline), the items to draw and the lyrics as plain text for an accessibility label. An
-item is a glyph (id, position, scale), a rectangle, or text (position, baseline, size and
-styled runs). Every item has a role (`Ink` for notation: staff, ledger, note, stem, bar,
+A `DisplayList` holds the layout's size, each line's box (top, bottom, staff center,
+optional `staff_top` and lyric baseline), drawing items and plain lyrics for accessibility.
+`Layout::first_staff_top()` gives the first line’s anchor for a stanza number.
+An item is a glyph (id, position, scale), a rectangle, or text (position, baseline,
+size and styled runs). Every item has a role (`Ink` for notation: staff, ledger, note, stem, bar,
 episema, mora, ictus, accent (any sign above the staff, musica ficta included),
 accidental, clef, custos; `TextRole` for text: lyric, hyphen, initial, annotation,
 rubric), and notation names the note or notes it draws.
@@ -313,9 +329,12 @@ and fills with `currentColor`, so a page themes it with CSS, dark mode included,
 each piece of ink's notes in `data-note` for highlighting. Glyphs are defined once in
 `<defs>` and used by reference. Their ids carry the scale, so scores drawn at different
 scales never share one; two scores at one scale share ids (and identical definitions), so a
-page that shows several gives each its own `SvgOptions::prefix` to keep ids unique. The SVG names the lyric font and asks for `font-variant-ligatures: none` and
+page that shows several gives each its own `SvgOptions::prefix` to keep ids unique.
+The SVG names the lyric font and asks for `font-variant-ligatures: none` and
 `text-rendering: geometricPrecision` (below). It can come whole or in parts: a head, the
-glyph definitions, one string per line and the rest (the initial).
+glyph definitions, one string per line and the rest (the initial). `decorative` hides
+redundant SVG from assistive technology. `crisp_staff` requests crisp edges on staff
+and ledger lines even when the embedded style is disabled.
 
 ## Lyrics and text measurement
 
@@ -328,10 +347,12 @@ glyph definitions, one string per line and the rest (the initial).
   they touch, set right after the first syllable's text as GregorioTeX sets it, and one
   after the last syllable on a line when the word goes on. An author's own hyphen at either
   end of a syllable gets `gabc::hyphen-in-syllable`, since it would print twice.
+  `Hyphens::EverySyllable` reserves space for a centered hyphen at each syllable boundary
+  within a word.
 - **Widths.** A syllable wider than its notes widens its segment; the gaps between words
   and syllables follow GregorioTeX's spacing.
 - **Above-lines text.** Styled `<alt>` text reserves horizontal room with its notes and
-  sits above the highest ink on its line. Lyric `~` prints an undertie (‿).
+  sits above the highest ink on its line.
 - **Initials.** `Initial::Auto` follows `initial-style:` (0, 1 or 2) and defaults to one
   staff. An explicit `StyleOptions::initial` overrides the header. When enabled, the first
   letter becomes a drop cap spanning one to four staves in a column before the staff, with the
@@ -365,7 +386,10 @@ sets text the way it was measured, so neuma fixes the shaping:
   synthesize or substitute it.
 - **Pinned.** A metrics table records the SHA-256 of each font file it was built from.
   neuma ships tables for the EB Garamond Google Fonts serves (the default) and for the EB
-  Garamond 12 release; `neuma-metrics` builds one for any font.
+  Garamond 12 release. The rebuilt `eb-garamond-12.bin` covers extended Latin, Greek,
+  Cyrillic and liturgical signs. [neuma-metrics](../crates/neuma-metrics/README.md#format-and-coverage)
+  writes `NMET` v2 using code point deltas and font units, with full-precision escapes.
+  The engine reads both versions.
 
 A browser may instead measure with `canvas.measureText` through its own `TextMeasure`. Text
 is then pixel-exact for that browser, but layouts are no longer identical across platforms.
@@ -407,15 +431,13 @@ every fix removes its diagnostic without losing notes.
 Psalters point psalms by accent, with preparatory syllables, so `neuma-tones` takes pointed
 text and a tone directly and needs no hand-written GABC.
 
-- **Pointed text** is a verse per line: `*` the mediant, `†` the flex, `·` where the cadence
-  starts, an acute on an accented syllable, `–` for a held note, `-` for a sung split, `\-`
-  for a spelling hyphen, `[…]` for rubrics, and a verse number first. The parser accepts
-  exactly this grammar and reports anything else as a `pointed::` diagnostic. `point` writes
-  the canonical form back, and reading and writing it again gives the same text.
-- **Tones** are small text blocks: an intonation, a tenor and a cadence for each half and the
-  flex. A cadence is a formula of slots (`Slot`): an accented syllable, one unaccented
-  syllable, or any number of unaccented syllables on one note. The Solesmes tones and their
-  usual endings are built in, from jgabc's formulas.
+- **Pointed text** follows the [psalter markup](../crates/neuma-tones/README.md#pointed-text).
+  The parser records source spans and reports `pointed::` diagnostics. `point` writes the
+  canonical form back.
+- **Tones** describe an intonation, tenor and cadence for each half and the flex. Each
+  cadence slot takes an accent, one unaccented syllable or a run of unaccented syllables.
+  The [66 built-in tones](../crates/neuma-tones/README.md#tones) include 32 ordinary
+  settings, their 32 solemn variants, `per` and `dir`. The `6.F` mediant uses alternate B.
 - **Syllabification.** The cadence needs the syllables after each accent, and most cadence
   words are unhyphenated in a psalter. Splits come from the markup first, then an exception
   list, then a small set of English rules, with every piece holding a vowel.
@@ -423,53 +445,35 @@ text and a tone directly and needs no hand-written GABC.
   marks and the tone disagree) and builds a `Score` whose spans are bytes of the psalm text,
   so a `PsalmChant`'s timeline and hit tests answer in the text a reader sees. Each note
   knows its role in the tone: intonation, tenor, preparatory, accent or ending.
-- **Automatic pointing.** A half-verse without marks is pointed by a small linear model over
-  lexical stress (from the CMU Pronouncing Dictionary) and the shape of the cadence, fitted
-  to a hand-pointed English psalter (not distributed). Its probability for the chosen
-  pointing is its confidence; below 0.8 the half gets `point::unsure`. Marks written by hand
-  are kept, so a correction survives pointing again.
+- **Automatic pointing.** The optional [pointer](../crates/neuma-tones/README.md#pointing-plain-text)
+  preserves hand marks. It uses lexical stress for a one-accent flex and scores candidate
+  accent placements for mediants and terminations. Confidence below 0.8 triggers `point::unsure`.
 - **The printed psalter.** Most often a psalm is shown as a pointed psalter prints it: the
   tone once as a line of notes (`Tone::gabc`, named by `Tone::label`) over the verses as text
   (`PsalmDisplay`), as styled runs with each syllable's place in the text and the tone.
 
 ## Bindings
 
-**Browser.** `neuma-wasm` exposes a `Chant` over a hand-written C ABI: strings cross as
-UTF-8 in two buffers the module owns, so no generated glue is needed. `build.mjs` bundles
-the JavaScript glue with the module inlined (gzipped, as base64) into one dependency-free ES
-module, `dist/neuma.mjs`, which fetches nothing and works in sandboxed pages; a variant that
-fetches `neuma.wasm` beside it is built too. The glue gives `Chant`, views and pages: a page
-is a layout with its SVG, timeline and hit tests, answering for the score it shows for as
-long as it is held. The engine keeps the layouts behind pages in two pools of the most
-recently used, across every chant, view and page (by default 64 for pages showing their
-chant as it is now and 2 for pages whose chant has changed, set with `setLayoutBudget`), and
-a page whose layout was dropped lays itself
-out again when next asked, to the same answers. Versions keep growing across a restart of
-the engine. Features of the crate leave psalm tones, the pointer or a font table out for a
-smaller module. TypeScript types ship beside the module.
+The [browser module](../crates/neuma-wasm/README.md) passes UTF-8 strings through two
+buffers owned by WebAssembly. JavaScript pages retain the inputs for each layout. When
+the engine evicts a layout from its [pools](../crates/neuma-wasm/README.md#pages-and-memory),
+the page can reconstruct it and answer a click for the original score.
 
-**iOS and Android.** `neuma-mobile` wraps a `Chant` with UniFFI: `Chant.layout(width,
-options)` returns a `ChantLayout` with the page to draw, the timeline and hit tests, each
-answering for its own layout, so a thumbnail and the main view don't mix. Glyph outlines are
-fetched once per id, and lyrics are drawn with the app's EB Garamond, ligatures off. Every
-option record field has a default, and the engine's own rules apply to any value it can't
-use. The crate's smoke test runs through the Python, Kotlin and Swift bindings.
+The [Swift and Kotlin bindings](../crates/neuma-mobile/README.md) use UniFFI.
+A `ChantLayout` retains its engraving directly. Its `page()` copies a display list to the
+host, which can cache each glyph’s outline as SVG path data or typed `PathCommand`
+operations. Both bindings can omit tones, automatic pointing or either font table.
 
-Both bindings are thin: options, defaults and sanitizing are the core's, and names match
-across Rust, JavaScript, Kotlin and Swift and the JSON (`neuma::json`, which the browser
-package and the CLI print).
-
-**Command line.** `neuma-cli` renders SVG, checks files (diagnostics as
-`FILE:LINE:COL: SEVERITY: CODE: MESSAGE`, with fixes), prints the layout and timeline or a
-library entry as JSON, lists tones, and points and sets psalms.
+The [CLI](../crates/neuma-cli/README.md) shares `neuma::json` with the browser for
+library entries and timelines.
 
 ## Testing
 
 - **Unit tests** in each module: the parser, every neume builder, alteration scopes,
   vowel rules, the tone grammar and the pointer.
-- **Golden snapshots** (`crates/neuma/tests/golden`): 22 reference scores laid out
-  at 360 and 720 units wide, compared as text display lists. An intended change rewrites
-  them (`UPDATE_SNAPSHOTS=1`) and the diff is reviewed with rendered images.
+- **Golden snapshots** compare text display lists at 360 and 720 units wide. The
+  [29 reference scores](../CONTRIBUTING.md#golden-snapshots) include 23 golden fixtures,
+  3 corpus scores and 3 Compline examples.
 - **Incremental equivalence** (`tests/incremental.rs`): every cached path equals fresh
   work, across the corpora and random edits.
 - **Diagnostics** (`tests/diagnostics.rs`): every code is documented, every span lands in
@@ -480,10 +484,9 @@ library entry as JSON, lists tones, and points and sets psalms.
   over any corpus at several widths.
 - **Bindings**: the browser package's `test.mjs` and TypeScript check, and the mobile smoke
   tests, in CI.
-- **Fuzzing** with cargo-fuzz: parse, layout and the GABC round trip.
-- **GregoBase, nightly**: every score in GregoBase (about 18,800) through parsing,
-  engraving, layout at three widths, the display list, timeline, SVG and a GABC round trip,
-  failing on a panic, a slow file or an unstable round trip.
+- **[Fuzzing](../CONTRIBUTING.md#fuzzing)** covers parsing, layout, metrics tables, tones and GABC round trips.
+- **[GregoBase, nightly](../CONTRIBUTING.md#corpus-run)** checks rendering, GABC round
+  trips, diagnostic fixes and incremental edits on about 18,800 scores.
 
 ## Open questions
 

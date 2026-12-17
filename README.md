@@ -34,10 +34,9 @@ tools, editors, and print.
 
 - **Gregorio's look.** Drop-cap initials with annotations, lyrics centred on the vowel,
   Gregorio's spacing and hyphenation, custodes, bars and clef changes, episemata, morae,
-  liquescents, quilismas and the other neume shapes. Over a sample of 27 scores, set with the
-  same font and staff size, neuma needs 170 lines where Gregorio needs 173.
-- **Engrave once, reflow cheaply.** Parsing and neume construction happen once; only line
-  breaking reruns when the width changes, so a page can relayout on every resize.
+  liquescents, quilismas and [fused neumes](docs/DESIGN.md#gabc-coverage).
+- **Engrave once, reflow cheaply.** On resize, layout reuses the parsed score and engraved
+  neumes to break lines at the new width.
 - **Never fails on input.** Malformed GABC returns diagnostics with stable codes, source
   spans and, where one edit makes sense, a fix. The engine draws what it can.
 - **Built for editors.** A source map links each note, bar and syllable to its GABC both
@@ -111,9 +110,11 @@ addEventListener("resize", draw); // a new layout for each width is cheap
 host.addEventListener("click", (e) => console.log(view.page.noteAt(e.offsetX, e.offsetY))); // a note id
 ```
 
-The module fetches nothing (it works inside sandboxed pages), and lyrics are spaced for
-EB Garamond from Google Fonts: load `family=EB+Garamond:ital@0;1` on the page. See
-[crates/neuma-wasm](crates/neuma-wasm/README.md) for the whole API.
+With Binaryen 132 the default `dist/neuma.mjs` is about 428 KiB, including the engine.
+The [CI limit](.github/workflows/ci.yml) is 435 KiB (445,440 bytes). The ~20 KiB
+`dist/neuma-external.mjs` loads `neuma.wasm` separately. Load EB Garamond
+(`family=EB+Garamond:ital@0;1`) for the default lyric metrics. See the
+[browser guide](crates/neuma-wasm/README.md) for build options and the JavaScript API.
 
 ### iOS and Android
 
@@ -161,7 +162,7 @@ A layout comes out in three forms:
 - **SVG**, every fill `currentColor` and every element tagged with its role (`neuma-note`,
   `neuma-staff`, `neuma-rubric`, …), so CSS themes it, dark mode included.
 - **A display list** of glyphs, rectangles and text runs in output units, for native canvases.
-  Glyph outlines are plain `M L C Z` path data.
+  Glyph outlines are available as `M L C Z` path data or typed `PathCommand` operations.
 - **A timeline** (`layout.timeline()`), below.
 
 Every position is in output units (staff spaces times the layout's `scale`, 6 by default)
@@ -201,32 +202,11 @@ ways: `layout.source_at(x, y)`, `layout.note_at(x, y)`, and `layout.elements_at(
   <img src="docs/images/editor.gif" width="100%" alt="The example editor: GABC typed on the left redraws the score on the right at each keystroke; an unclosed neume is underlined and listed with an Insert ) fix, which is applied; clicking a note in the score selects its source">
 </p>
 
-The [example editor](crates/neuma-wasm/examples/editor.html) is one HTML file with no
-dependencies. It redraws the score on each keystroke, replacing only the lines whose SVG
-changed, underlines diagnostics with their messages and one-click fixes, selects the source of
-whatever you click in the score, and highlights the note under the caret. The same calls fit
-CodeMirror's lint and update listeners.
-
-```js
-const chant = new Chant(textarea.value);
-const view = chant.view();
-let page = view.layout(host.clientWidth); // a page answers its own clicks
-textarea.addEventListener("input", () => {
-  chant.update(textarea.value); // keeps the options; diagnostics follow the new source
-  page = view.layout(host.clientWidth); // a new page, or the same if nothing changed
-  host.innerHTML = page.svg;
-  showProblems(chant.diagnostics); // { severity, code, message, utf16Start, utf16End, fix }
-});
-host.addEventListener("click", (e) => {
-  const box = host.getBoundingClientRect();
-  const hit = page.sourceAt(e.clientX - box.left, e.clientY - box.top); // note, bar or syllable
-  if (hit) textarea.setSelectionRange(hit.utf16Start, hit.utf16End);
-});
-```
-
-To try it, build the browser module, serve the repository root over HTTP and open
-`crates/neuma-wasm/examples/editor.html`. Every diagnostic code is listed in
-[docs/diagnostics.md](docs/diagnostics.md).
+The [example editor](crates/neuma-wasm/examples/editor.html) redraws changed lines,
+underlines diagnostics, offers one-click fixes and links the caret to the score in both
+directions. Build the browser module, serve the repository root over HTTP and open the
+example. The [editor guide](crates/neuma-wasm/README.md#editors) shows the event handlers
+and integrations with CodeMirror and React. See the [diagnostic codes](docs/diagnostics.md).
 
 ### A timeline of every note
 
@@ -305,18 +285,10 @@ let first = &chant.layout(600.0).timeline().notes[0];
 assert_eq!(&text[first.span.clone()], "O");
 ```
 
-Hand-pointed text is kept as written, so a correction survives pointing again. The pointer is
-a small linear model over lexical stress (from the CMU Pronouncing Dictionary) and the shape of
-the cadence, fitted to a hand-pointed English psalter. On psalms held out from fitting it
-agrees with the hand pointing on about 85% of half-verses; it is 80% sure or more of about two
-thirds of them, and those agree about 92% of the time. The ones below 80% come back as `point::unsure`
-diagnostics to check. The Solesmes tones and their usual endings are built in, and a tone of
-your own is a few lines of text. See [crates/neuma-tones](crates/neuma-tones/README.md).
-
-More often a psalm is shown as a pointed psalter prints it, the tone once and the verses as
-text. `Tone::gabc()` is the tone as one line of notes, `Tone::label()` its name ("Tone 8 G"),
-and `PsalmDisplay` the verses pointed for it as runs of text to style, each syllable with its
-place in the text and the tone:
+The pointer keeps hand corrections and flags confidence below 80% with `point::unsure`.
+See [neuma-tones](crates/neuma-tones/README.md) for the 66 built-in tones, flex pointing
+and custom formulas. For a pointed psalter, draw `Tone::gabc()` once above the verses
+and style the text runs from `PsalmDisplay`.
 
 <p align="center">
   <img src="docs/images/pointed-psalm.png" width="600" alt="An antiphon in chant, then Psalm 4 as a pointed psalter prints it: tone 8 G once as a line of notes, and the verses as text with a drop cap, red verse numbers, red pointing marks, an italic syllable before the flex, and the Gloria">
@@ -326,46 +298,6 @@ In the browser it is `point(text, "8.G")`, `psalm(text, "8.G")`,
 `Chant.fromPsalm(text, "8.G")`, and `Chant.fromTone("8.G")` with `psalmDisplay(text, "8.G")`
 (as in [examples/psalm.html](crates/neuma-wasm/examples/psalm.html)); on the command line,
 `neuma point --tone 8.G psalm.txt` and `neuma psalm --tone 8.G psalm.txt | neuma render -`.
-
-### iOS and Android
-
-[`neuma-mobile`](crates/neuma-mobile/README.md) wraps the engine with UniFFI. A `Chant` is
-thread-safe; `layout` returns a `ChantLayout`, whose `page()` has the items to draw (each
-glyph's outline is fetched once with `glyphOutline`), whose `timeline(weights)` is the
-browser's, and whose hit tests answer for it alone, so a thumbnail and the main view don't
-mix. Close a layout when a new one replaces it: it holds the engraving it was drawn from.
-
-```swift
-let chant = Chant(gabc: source, options: ChantOptions())
-let layout = chant.layout(width: Float(bounds.width), options: LayoutOptions())
-for item in layout.page().items {
-    switch item {
-    case let .glyph(glyph, x, y, scale, _, _):
-        fillGlyph(glyphOutline(id: glyph)!.path, x: x, y: y, scale: scale) // your drawing code
-    case let .rect(x, y, w, h, _, _):
-        fillRect(x: x, y: y, width: w, height: h)
-    case let .text(x, baseline, size, runs, _, _):
-        drawLyrics(runs.map { $0.text }.joined(), x: x, baseline: baseline, size: size)
-    }
-}
-let tapped = layout.noteAt(x: Float(point.x), y: Float(point.y)) // a note id, or nil
-```
-
-```kotlin
-val chant = Chant(source, ChantOptions())
-val layout = chant.layout(width, LayoutOptions())
-for (item in layout.page().items) when (item) {
-    is Item.Glyph -> drawGlyph(glyphOutline(item.glyph)!!.path, item.x, item.y, item.scale)
-    is Item.Rect -> drawRect(item.x, item.y, item.w, item.h)
-    is Item.Text -> drawLyrics(item.runs.joinToString("") { it.text }, item.x, item.baseline, item.size)
-}
-val id = layout.noteAt(x, y) // the note under a tap, or null
-layout.close()
-chant.close()
-```
-
-The bindings also cover diagnostics with fixes, `sourceAt` and `elementsAt` for editors,
-`setOptions` for a new text size, library entries and psalm tones (`Chant.fromPsalm`).
 
 ### Library entries
 
@@ -393,72 +325,41 @@ The same entry is `neuma::summarize` in Rust, `summarize(gabc)` in the browser a
 
 ### Command line
 
-```text
-neuma render [OPTIONS] FILE|-       SVG to stdout
-neuma check FILE...                 diagnostics, with fixes; exits 1 on errors
-neuma notes [OPTIONS] FILE|-        the layout and timeline as JSON
-neuma info FILE...                  one library entry per file, as JSON lines
-neuma tones                         the built-in psalm tones
-neuma point --tone TONE FILE        psalm text with pointing marks added
-neuma psalm --tone TONE FILE        GABC or pointed psalter text
-neuma --help | --version
-```
+- `render` writes SVG and `notes` writes layout and timeline JSON. Both accept `--width`,
+  `--scale`, `--max-lines`, `--phrase-lines`, `--mode-case lower|upper` and
+  `--hyphens gregoriotex|every`. Only `render` takes `--decorative` and `--crisp-staff`.
+- `check` lists diagnostics and fixes. Like `render` and `notes`, it accepts `--initial`
+  and either `--font google|eb-garamond-12` or `--metrics FILE.nmet`.
+  `info` prints a JSON library entry per file.
+- `tones` lists the built-ins. `point` and `psalm` need `--tone` or `--tone-file`.
+  `point --strict` prints the text and exits 1 on unsure pointing. `psalm` accepts
+  `--intone first|every|never`, `--no-auto-point` and `--accents all|none|outside-flex`.
+  `--display` prints pointed text. Only GABC output allows `--name` and `--metrics`.
 
-`render` and `notes` share layout options including `--width PX`, `--scale PX`, `--initial LINES`,
-`--max-lines N`, `--phrase-lines`, `--mode-case lower|upper` and `--hyphens gregoriotex|every`.
-Choose a built-in `--font` or pass `--metrics FILE.nmet` from `neuma-metrics`. Set the same
-font in the page that displays the SVG. Only `render` accepts `--decorative` and `--crisp-staff`.
-
-`psalm --display` prints pointed verses, one per line. Both psalm formats accept
-`--accents all|none|outside-flex`. With `--metrics FILE.nmet`, `psalm` checks engraving
-diagnostics while writing GABC. With `--display` it only validates the table.
-`point --strict` still prints the pointed text and exits 1 if any half-verse is marked
-`point::unsure`.
-
-A file named `-` is stdin, and without a file every command but `tones` reads stdin.
-Use `--` to end the options before a file whose name starts with `-`.
-`--help` and `--version` answer without reading stdin, after any command. Each command
-takes only its own options. `neuma COMMAND --help` shows the full help for all commands.
-An unknown command or option, an option without its value, or a width or scale out of range
-(a width above 0 and at most 1000000, a scale from 0.01 to 1000) is an error.
-
-Diagnostics come one to a line as `FILE:LINE:COL: SEVERITY: CODE: MESSAGE`, with the fix, if
-there is one, on the next line: from `neuma check` on stdout, in order of position, and from
-`psalm` and `point` on stderr. `FILE` is `<stdin>` for stdin. Lines and columns count
-from 1. Columns count Unicode scalar values, so a tab or an accented letter counts as one.
-A byte-order mark at the start of the file is ignored.
-
-The exit status is 1 when the input has errors and 2 for a usage error or a file that can't be
-read or written. Output to a reader that stops early, such as `head`, just ends.
-
-```console
-$ cat alleluia.gabc
-name: Alleluia;
-%%
-(c4) Al-(f)le(gf)lú(gh)ia.(g.) (::)
-$ neuma check alleluia.gabc
-alleluia.gabc:3:8: warning: gabc::hyphen-in-syllable: a hyphen at the end of a syllable prints in addition to the hyphen the engine draws; remove it
-    fix: Remove the hyphen
-```
+Omit the file or pass `-` for stdin except with `tones`, which takes no files. Use `--`
+to end options. `-h`, `--help` (full help) and `--version` work alone or after a known
+command without reading input. Exit status is **0** on success, **1** for input errors
+from `check`, `point` or `psalm` or unsure pointing under `--strict`, and **2** for usage,
+tone, metrics or I/O errors. See the [CLI reference](crates/neuma-cli/README.md).
 
 ## Crates
 
 | Crate | What it is |
 | --- | --- |
-| [`neuma`](crates/neuma) | The engine: GABC parser, engraving, layout, display list, SVG, timeline, source map and library entries. |
+| [`neuma`](crates/neuma/README.md) | The engine: GABC parser, engraving, layout, display list, SVG, timeline, source map and library entries. |
 | [`neuma-tones`](crates/neuma-tones/README.md) | Psalm tones, pointed-text markup, English syllabification and the automatic pointer. |
 | [`neuma-wasm`](crates/neuma-wasm/README.md) | The browser module `neuma.mjs` and its example editor. |
 | [`neuma-mobile`](crates/neuma-mobile/README.md) | UniFFI bindings for Swift and Kotlin. |
-| [`neuma-cli`](crates/neuma-cli) | The `neuma` command. |
-| [`neuma-metrics`](crates/neuma-metrics) | Builds the font metrics tables that lyrics are measured with. |
+| [`neuma-cli`](crates/neuma-cli/README.md) | The `neuma` command. |
+| [`neuma-metrics`](crates/neuma-metrics/README.md) | Builds the font metrics tables that lyrics are measured with. |
 
 [docs/DESIGN.md](docs/DESIGN.md) describes the architecture and
 [CHANGELOG.md](CHANGELOG.md) what has changed.
 
 ## Status and roadmap
 
-neuma is young but already tested hard: golden snapshots of 22 reference scores, fuzzing
-of the parser and layout, and a nightly run of every score in
+neuma is young but already tested hard: [29 golden snapshots](CONTRIBUTING.md#golden-snapshots),
+fuzzing and a nightly run of the eligible scores in
 [GregoBase](https://gregobase.selapa.net/) (about 18,800) through parsing, engraving, layout at
 three widths, SVG and a GABC round trip. Next:
 

@@ -6,14 +6,21 @@ CI runs these on every pull request; run them before you push:
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features
 cargo deny --all-features check    # after changing a dependency; see deny.toml
 ```
 
-CI also runs the tests on the oldest supported Rust, the `rust-version` in
-[Cargo.toml](Cargo.toml).
+CI also tests the oldest supported Rust (the `rust-version` in [Cargo.toml](Cargo.toml))
+and checks builds without default features. Run the mobile tests separately to keep
+other workspace members from enabling features by accident.
+
+```sh
+cargo test --locked -p neuma-mobile --no-default-features
+cargo test --locked -p neuma-mobile --no-default-features --features tones,font-garamond12
+```
+
 [clippy.toml](clippy.toml) bans `mul_add` and the libm functions (`powf`, `exp`, `ln`, `sin`
 and the rest), whose results vary between platforms, because the engraving must come out
 byte-identical everywhere. A use whose result can't reach the output, or that has no
@@ -28,11 +35,11 @@ node crates/neuma-wasm/build.mjs
 node crates/neuma-wasm/test.mjs
 ```
 
-CI builds it with wasm-opt (`npm install binaryen@132.0.0`, then `node
-crates/neuma-wasm/build.mjs node_modules/binaryen/bin/wasm-opt`) and fails if
-`dist/neuma.mjs` grows past its budget, 435 KiB (`NEUMA_MJS_BUDGET` in
-[ci.yml](.github/workflows/ci.yml)). If a change needs more, raise the budget in the same pull
-request and say why.
+CI uses Binaryen 132 (`node crates/neuma-wasm/build.mjs node_modules/binaryen/bin/wasm-opt`).
+With default features, `dist/neuma.mjs` is about 428 KiB and `dist/neuma-external.mjs`
+about 20 KiB plus the separate WebAssembly file. Only the self-contained module counts
+against `NEUMA_MJS_BUDGET` in [ci.yml](.github/workflows/ci.yml), **435 KiB
+(445,440 bytes)**. Explain any budget increase in the pull request that needs it.
 
 The README's Rust snippets run as doctests of [tools/readme](tools/readme/README.md), so
 `cargo test` fails when an API change breaks one. After a change to the engraving, redraw the
@@ -40,10 +47,11 @@ README's images as that page describes.
 
 ## Golden snapshots
 
-`cargo test` compares the engraving of about 30 reference scores, at two widths, with text
-snapshots of their display lists in
-[crates/neuma/tests/golden/snapshots](crates/neuma/tests/golden/README.md). When a change
-to the engraving is intended, rewrite them and check the diff before you commit it:
+`cargo test` checks **29 golden snapshots**. Each combines the display lists at widths
+360 and 720 for one score. The inputs are 23 [golden scores](crates/neuma/tests/golden),
+3 [corpus scores](crates/neuma/tests/corpus) and 3 [Compline examples](examples/compline).
+Compare the [snapshots](crates/neuma/tests/golden/snapshots) as plain text.
+For an intended engraving change, regenerate them and review the diff before committing.
 
 ```sh
 UPDATE_SNAPSHOTS=1 cargo test -p neuma --test golden
@@ -81,9 +89,10 @@ exercises.
 
 ## Corpus run
 
-A nightly workflow ([corpus.yml](.github/workflows/corpus.yml)) runs every chant in
+A nightly workflow ([corpus.yml](.github/workflows/corpus.yml)) runs eligible chants from
 [GregoBase](https://gregobase.selapa.net/), about 18,800 scores, through parse, engrave,
-layout at three widths, the display list, note map, SVG and a GABC round trip. It fails on
+layout at three widths, the display list, note map, SVG and a GABC round trip. It also
+checks diagnostic fixes and incremental edits against fresh engraving. It fails on
 a panic, on a file slower than 5 seconds or still running after 60, and on a round trip
 that doesn't reach a fixed point. Its report (in the run's summary and the `corpus-report`
 artifact) counts diagnostics by code against
