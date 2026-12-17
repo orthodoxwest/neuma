@@ -20,11 +20,17 @@ path = "src/bin/uniffi-bindgen.rs"
 required-features = ["bindgen"]
 
 [features]
+default = ["fonts", "pointing"]
+fonts = ["font-google", "font-garamond12"]
+font-google = ["neuma/font-google"]
+font-garamond12 = ["neuma/font-garamond12"]
+tones = ["dep:neuma-tones"]
+pointing = ["tones", "neuma-tones/pointing"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]
-neuma = { workspace = true, features = ["fonts"] }
-neuma-tones = { workspace = true, default-features = true }
+neuma = { workspace = true }
+neuma-tones = { workspace = true, optional = true }
 uniffi.workspace = true
 
 # No workspace lint table: UniFFI's generated scaffolding is `unsafe` FFI glue that allows

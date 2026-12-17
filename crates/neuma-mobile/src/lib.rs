@@ -23,7 +23,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 uniffi::setup_scaffolding!("neuma");
 
-/// Which EB Garamond the app draws lyrics with, so they are measured as drawn.
+/// Which font the app draws lyrics with. A missing built-in font uses the other
+/// built-in font's metrics, or approximate measurements if neither is bundled.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
 pub enum LyricFont {
     /// The version Google Fonts serves (the default).
@@ -31,16 +32,19 @@ pub enum LyricFont {
     Google,
     /// The EB Garamond 12 release.
     Garamond12,
-    /// The table `set_lyric_metrics` set, for the font the app draws lyrics with; Google
-    /// Fonts' until one is set.
+    /// The table `set_lyric_metrics` set, for the font the app draws lyrics with; falls back to
+    /// the bundled default font (or approximate measurements) until one is set.
     Custom,
 }
 
+#[cfg(any(feature = "font-google", feature = "font-garamond12"))]
 impl From<LyricFont> for neuma::LyricFont {
     fn from(f: LyricFont) -> neuma::LyricFont {
-        match f {
-            LyricFont::Google | LyricFont::Custom => neuma::LyricFont::Google,
-            LyricFont::Garamond12 => neuma::LyricFont::Garamond12,
+        // Another dependency may have enabled both tables in the engine.
+        if cfg!(feature = "font-garamond12") && (f == LyricFont::Garamond12 || !cfg!(feature = "font-google")) {
+            neuma::LyricFont::Garamond12
+        } else {
+            neuma::LyricFont::Google
         }
     }
 }
@@ -147,7 +151,6 @@ impl From<ChantOptions> for neuma::ChantOptions {
                 ModeCase::Upper => neuma::ModeCase::Upper,
             })
             .with_lyric_size(o.lyric_size)
-            .with_font(o.font.unwrap_or_default().into())
             .with_initial_scale(o.initial_scale)
             .with_initial_margin(o.initial_margin)
             .with_short_last_staff(o.short_last_staff)
@@ -158,6 +161,8 @@ impl From<ChantOptions> for neuma::ChantOptions {
             } else {
                 neuma::Hyphens::GregorioTeX
             });
+        #[cfg(any(feature = "font-google", feature = "font-garamond12"))]
+        let options = options.with_font(o.font.unwrap_or_default().into());
         let custom = (o.font == Some(LyricFont::Custom))
             .then(|| LYRIC_METRICS.read().unwrap_or_else(PoisonError::into_inner).clone())
             .flatten();
@@ -633,19 +638,26 @@ pub struct Chant {
     inner: RwLock<Inner>,
 }
 
+#[cfg(feature = "tones")]
+type Source = neuma_tones::AnyChant;
+#[cfg(not(feature = "tones"))]
+type Source = neuma::Chant;
+
 #[derive(Debug)]
 struct Inner {
-    source: neuma_tones::AnyChant,
+    source: Source,
     diagnostics: Vec<Diagnostic>,
     /// For a chant set from a psalm, the setting as `psalm()` gives it.
+    #[cfg(feature = "tones")]
     psalm: Option<PsalmSetting>,
 }
 
 impl Inner {
-    fn new(source: neuma_tones::AnyChant) -> Inner {
+    fn new(source: Source) -> Inner {
         let mut inner = Inner {
             source,
             diagnostics: Vec::new(),
+            #[cfg(feature = "tones")]
             psalm: None,
         };
         inner.refresh();
@@ -657,19 +669,19 @@ impl Inner {
     }
 
     fn refresh(&mut self) {
-        let chant = self.chant();
-        let utf16 = chant.utf16();
-        let diagnostics = chant.diagnostics().iter().map(|d| diagnostic(d, utf16)).collect();
-        let psalm = self.source.psalm().map(|p| {
-            let utf16 = p.utf16();
-            PsalmSetting {
-                notes: psalm_notes(p.notes(), utf16),
-                diagnostics: p.setting_diagnostics().iter().map(|d| diagnostic(d, utf16)).collect(),
-                gabc: p.gabc().to_owned(),
-            }
-        });
-        self.diagnostics = diagnostics;
-        self.psalm = psalm;
+        let utf16 = self.source.utf16();
+        self.diagnostics = self.source.diagnostics().iter().map(|d| diagnostic(d, utf16)).collect();
+        #[cfg(feature = "tones")]
+        {
+            self.psalm = self.source.psalm().map(|p| {
+                let utf16 = p.utf16();
+                PsalmSetting {
+                    notes: psalm_notes(p.notes(), utf16),
+                    diagnostics: p.setting_diagnostics().iter().map(|d| diagnostic(d, utf16)).collect(),
+                    gabc: p.gabc().to_owned(),
+                }
+            });
+        }
     }
 }
 
@@ -677,28 +689,10 @@ impl Inner {
 impl Chant {
     #[uniffi::constructor]
     pub fn new(gabc: String, options: ChantOptions) -> Arc<Chant> {
-        Chant::wrap(Inner::new(neuma::Chant::with_options(&gabc, options.into()).into()))
-    }
-
-    /// Sets psalm text to a tone, as [`psalm`] does, and engraves it with its spans in the
-    /// text: timeline notes' and hit tests' sources, and diagnostics, count the text, and
-    /// `psalm()` gives the setting, with each note's place in the tone. `tone` is a built-in
-    /// tone's name such as `8.G`, or a tone block (`name:`, `clef:`, `mediant:` and
-    /// `termination:` lines). `update` sets new text to the same tone.
-    #[uniffi::constructor]
-    pub fn from_psalm(text: String, tone: String, psalm: PsalmOptions, options: ChantOptions) -> Result<Arc<Chant>, ToneError> {
-        let tone = tone_from(&tone)?;
-        let chant = neuma_tones::PsalmChant::new(&text, &tone, &psalm_options(psalm), options.into());
-        Ok(Chant::wrap(Inner::new(chant.into())))
-    }
-
-    /// A psalm tone (a built-in name such as `8.G`, or a tone block) as one line of notes
-    /// showing the intonation, flex, mediant and termination. Draw [`psalm_display`]'s
-    /// verses under it.
-    #[uniffi::constructor]
-    pub fn from_tone(tone: String, options: ChantOptions) -> Result<Arc<Chant>, ToneError> {
-        let gabc = tone_from(&tone)?.gabc();
-        Ok(Chant::new(gabc, options))
+        let chant = neuma::Chant::with_options(&gabc, options.into());
+        #[cfg(feature = "tones")]
+        let chant = chant.into();
+        Chant::wrap(Inner::new(chant))
     }
 
     /// Replaces the score with `src` (GABC, or psalm text for a chant made with
@@ -745,12 +739,6 @@ impl Chant {
         summary(self.read().chant().summary())
     }
 
-    /// For a chant made with `from_psalm`, the setting as [`psalm`] gives it, following each
-    /// `update`: `psalm()!!.notes[i]` is note `i`'s place in the tone. Null otherwise.
-    pub fn psalm(&self) -> Option<PsalmSetting> {
-        self.read().psalm.clone()
-    }
-
     /// Lays the score out `width` output units wide. The chant remembers its last few
     /// layouts, so asking again with the same width and options is cheap.
     ///
@@ -768,6 +756,37 @@ impl Chant {
             page: OnceLock::new(),
             timeline: Mutex::new(None),
         })
+    }
+}
+
+#[cfg(feature = "tones")]
+#[uniffi::export]
+impl Chant {
+    /// Sets psalm text to a tone, as [`psalm`] does, and engraves it with its spans in the
+    /// text: timeline notes' and hit tests' sources, and diagnostics, count the text, and
+    /// `psalm()` gives the setting, with each note's place in the tone. `tone` is a built-in
+    /// tone's name such as `8.G`, or a tone block (`name:`, `clef:`, `mediant:` and
+    /// `termination:` lines). `update` sets new text to the same tone.
+    #[uniffi::constructor]
+    pub fn from_psalm(text: String, tone: String, psalm: PsalmOptions, options: ChantOptions) -> Result<Arc<Chant>, ToneError> {
+        let tone = tone_from(&tone)?;
+        let chant = neuma_tones::PsalmChant::new(&text, &tone, &psalm_options(psalm), options.into());
+        Ok(Chant::wrap(Inner::new(chant.into())))
+    }
+
+    /// A psalm tone (a built-in name such as `8.G`, or a tone block) as one line of notes
+    /// showing the intonation, flex, mediant and termination. Draw [`psalm_display`]'s
+    /// verses under it.
+    #[uniffi::constructor]
+    pub fn from_tone(tone: String, options: ChantOptions) -> Result<Arc<Chant>, ToneError> {
+        let gabc = tone_from(&tone)?.gabc();
+        Ok(Chant::new(gabc, options))
+    }
+
+    /// For a chant made with `from_psalm`, the setting as [`psalm`] gives it, following each
+    /// `update`: `psalm()!!.notes[i]` is note `i`'s place in the tone. Null otherwise.
+    pub fn psalm(&self) -> Option<PsalmSetting> {
+        self.read().psalm.clone()
     }
 }
 
@@ -1067,6 +1086,7 @@ fn diagnostic(d: &neuma::Diagnostic, utf16: &neuma::Utf16Index) -> Diagnostic {
     }
 }
 
+#[cfg(feature = "tones")]
 /// When a psalm's intonation is sung.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
 pub enum Intone {
@@ -1078,6 +1098,7 @@ pub enum Intone {
     Never,
 }
 
+#[cfg(feature = "tones")]
 /// Which acute accents the printed text keeps. They place the cadence's accents either way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
 pub enum Accents {
@@ -1090,6 +1111,7 @@ pub enum Accents {
     OutsideFlex,
 }
 
+#[cfg(feature = "tones")]
 /// How psalm text is set. Every field has a default, so `PsalmOptions()` is the usual one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct PsalmOptions {
@@ -1106,6 +1128,7 @@ pub struct PsalmOptions {
     pub accents: Option<Accents>,
 }
 
+#[cfg(feature = "tones")]
 impl Default for PsalmOptions {
     fn default() -> PsalmOptions {
         PsalmOptions {
@@ -1116,6 +1139,7 @@ impl Default for PsalmOptions {
     }
 }
 
+#[cfg(feature = "tones")]
 /// Which part of a verse a note is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum VersePart {
@@ -1127,6 +1151,7 @@ pub enum VersePart {
     Termination,
 }
 
+#[cfg(feature = "tones")]
 /// What a note does in the psalm tone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ToneRole {
@@ -1139,6 +1164,7 @@ pub enum ToneRole {
     Ending,
 }
 
+#[cfg(feature = "tones")]
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct PsalmNote {
     /// Index of the verse in the text.
@@ -1155,6 +1181,7 @@ pub struct PsalmNote {
     pub source_utf16_end: i32,
 }
 
+#[cfg(feature = "tones")]
 /// Psalm text set to a tone; `notes[i]` describes note `i`. To engrave it with its spans in
 /// the text, use `Chant.from_psalm`.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -1165,6 +1192,7 @@ pub struct PsalmSetting {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+#[cfg(feature = "tones")]
 /// A tone that can't be had. Its message says why ("no built-in tone 9.z").
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -1175,6 +1203,7 @@ pub enum ToneError {
     Invalid { reason: String },
 }
 
+#[cfg(feature = "tones")]
 impl std::fmt::Display for ToneError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -1184,8 +1213,10 @@ impl std::fmt::Display for ToneError {
     }
 }
 
+#[cfg(feature = "tones")]
 impl std::error::Error for ToneError {}
 
+#[cfg(feature = "tones")]
 impl From<neuma_tones::ToneError> for ToneError {
     fn from(e: neuma_tones::ToneError) -> ToneError {
         #[allow(clippy::wildcard_enum_match_arm)] // any other error reads as invalid
@@ -1197,15 +1228,17 @@ impl From<neuma_tones::ToneError> for ToneError {
     }
 }
 
+#[cfg(feature = "tones")]
 /// Sets psalm text (a verse per line, the mediant marked `*`, optionally pointed with `†`,
 /// `·`, acutes and `–`) to a built-in tone such as `8.G` (see [`tone_names`]). Half-verses
-/// with no marks are pointed automatically (see [`point`]); `point::unsure` diagnostics flag
-/// those to check.
+/// with no marks are pointed automatically with the `pointing` feature. A `point::unsure`
+/// diagnostic flags a half-verse to check.
 #[uniffi::export]
 pub fn psalm(text: String, tone: String, options: PsalmOptions) -> Result<PsalmSetting, ToneError> {
     Ok(setting(neuma_tones::Tone::named(&tone)?, &text, options))
 }
 
+#[cfg(feature = "tones")]
 /// [`psalm`] for a tone of your own, given as a tone block (`name:`, `clef:`, `mediant:`
 /// and `termination:` lines).
 #[uniffi::export]
@@ -1213,6 +1246,7 @@ pub fn psalm_with_tone(text: String, tone: String, options: PsalmOptions) -> Res
     Ok(setting(&neuma_tones::Tone::parse(&tone)?, &text, options))
 }
 
+#[cfg(feature = "pointing")]
 /// The pointer's choice for one half-verse.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct HalfPointing {
@@ -1231,6 +1265,7 @@ pub struct HalfPointing {
     pub source_utf16_end: i32,
 }
 
+#[cfg(feature = "pointing")]
 /// Psalm text with pointing marks added.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct Pointing {
@@ -1241,6 +1276,7 @@ pub struct Pointing {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+#[cfg(feature = "pointing")]
 /// Points psalm text (a verse per line, the mediant marked `*`) for a built-in tone: marks
 /// each half-verse's accents and cadence start, keeping halves that already carry marks.
 #[uniffi::export]
@@ -1248,12 +1284,14 @@ pub fn point(text: String, tone: String) -> Result<Pointing, ToneError> {
     Ok(pointing(neuma_tones::Tone::named(&tone)?, &text))
 }
 
+#[cfg(feature = "pointing")]
 /// [`point`] for a tone of your own, given as a tone block.
 #[uniffi::export]
 pub fn point_with_tone(text: String, tone: String) -> Result<Pointing, ToneError> {
     Ok(pointing(&neuma_tones::Tone::parse(&tone)?, &text))
 }
 
+#[cfg(feature = "tones")]
 fn verse_part(k: neuma_tones::VersePart) -> VersePart {
     match k {
         neuma_tones::VersePart::Flex => VersePart::Flex,
@@ -1262,6 +1300,7 @@ fn verse_part(k: neuma_tones::VersePart) -> VersePart {
     }
 }
 
+#[cfg(feature = "pointing")]
 fn pointing(tone: &neuma_tones::Tone, text: &str) -> Pointing {
     let p = neuma_tones::point(text, tone);
     let utf16 = neuma::Utf16Index::new(text);
@@ -1288,6 +1327,7 @@ fn pointing(tone: &neuma_tones::Tone, text: &str) -> Pointing {
     }
 }
 
+#[cfg(feature = "tones")]
 /// A built-in tone by name (`8.G`), or a tone block (`name:`, `clef:`, `mediant:` and
 /// `termination:` lines).
 fn tone_from(tone: &str) -> Result<neuma_tones::Tone, ToneError> {
@@ -1298,6 +1338,7 @@ fn tone_from(tone: &str) -> Result<neuma_tones::Tone, ToneError> {
     })
 }
 
+#[cfg(feature = "tones")]
 /// Psalm text pointed for a tone, verse by verse, as a pointed psalter prints it under the
 /// tone ([`Chant::from_tone`]).
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -1311,6 +1352,7 @@ pub struct PsalmDisplay {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+#[cfg(feature = "tones")]
 /// One verse: its number, and its line after the number as styled runs of text.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct PsalmVerse {
@@ -1324,6 +1366,7 @@ pub struct PsalmVerse {
     pub runs: Vec<PsalmRun>,
 }
 
+#[cfg(feature = "tones")]
 /// A piece of a verse's line, of one kind. A space that must not break the line (between a
 /// mark and its syllable) is U+00A0, and U+2060 (word joiner) follows each `–` and spelling
 /// hyphen. A copy of the text keeps the invisible U+2060, and a renderer that doesn't shape
@@ -1334,6 +1377,7 @@ pub struct PsalmRun {
     pub kind: PsalmRunKind,
 }
 
+#[cfg(feature = "tones")]
 /// What a run is, which says how to style it: a sealed class in Kotlin, an enum in Swift.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum PsalmRunKind {
@@ -1353,6 +1397,7 @@ pub enum PsalmRunKind {
     Rubric,
 }
 
+#[cfg(feature = "tones")]
 /// A sung syllable's place in the text and in the tone.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct PsalmSyllable {
@@ -1371,6 +1416,7 @@ pub struct PsalmSyllable {
     pub source_utf16_end: i32,
 }
 
+#[cfg(feature = "tones")]
 /// Points psalm text (a verse per line, the mediant marked `*`) for a tone, a built-in name
 /// such as `8.G` or a tone block, verse by verse for display: what a pointed psalter prints
 /// under the tone. Half-verses with no marks are pointed automatically (unless
@@ -1435,6 +1481,7 @@ pub fn psalm_display(text: String, tone: String, options: PsalmOptions) -> Resul
     })
 }
 
+#[cfg(feature = "tones")]
 /// A tone (a built-in name such as `8.G`, or a tone block) named as a psalter prints it
 /// beside the tone: "Tone 8 G", "Tonus peregrinus".
 #[uniffi::export]
@@ -1442,12 +1489,14 @@ pub fn tone_label(tone: String) -> Result<String, ToneError> {
     Ok(tone_from(&tone)?.label())
 }
 
+#[cfg(feature = "tones")]
 /// The built-in tones' names.
 #[uniffi::export]
 pub fn tone_names() -> Vec<String> {
     neuma_tones::Tone::builtin().iter().map(|t| t.name.clone()).collect()
 }
 
+#[cfg(feature = "tones")]
 fn tone_role(r: neuma_tones::ToneRole) -> ToneRole {
     #[allow(clippy::wildcard_enum_match_arm)] // a role added later reads as passing notes
     match r {
@@ -1459,6 +1508,7 @@ fn tone_role(r: neuma_tones::ToneRole) -> ToneRole {
     }
 }
 
+#[cfg(feature = "tones")]
 fn psalm_options(options: PsalmOptions) -> neuma_tones::PsalmOptions {
     neuma_tones::PsalmOptions::default()
         .with_intone(match options.intone.unwrap_or_default() {
@@ -1466,7 +1516,7 @@ fn psalm_options(options: PsalmOptions) -> neuma_tones::PsalmOptions {
             Intone::EveryVerse => neuma_tones::Intone::EveryVerse,
             Intone::Never => neuma_tones::Intone::Never,
         })
-        .with_auto_point(options.auto_point)
+        .with_auto_point(cfg!(feature = "pointing") && options.auto_point)
         .with_accents(match options.accents.unwrap_or_default() {
             Accents::All => neuma_tones::Accents::All,
             Accents::None => neuma_tones::Accents::None,
@@ -1474,6 +1524,7 @@ fn psalm_options(options: PsalmOptions) -> neuma_tones::PsalmOptions {
         })
 }
 
+#[cfg(feature = "tones")]
 fn psalm_notes(notes: &[neuma_tones::PsalmNote], utf16: &neuma::Utf16Index) -> Vec<PsalmNote> {
     notes
         .iter()
@@ -1493,10 +1544,12 @@ fn psalm_notes(notes: &[neuma_tones::PsalmNote], utf16: &neuma::Utf16Index) -> V
         .collect()
 }
 
+#[cfg(feature = "tones")]
 fn setting(tone: &neuma_tones::Tone, text: &str, options: PsalmOptions) -> PsalmSetting {
     mobile_setting(&neuma_tones::psalm(text, tone, &psalm_options(options)), text)
 }
 
+#[cfg(feature = "tones")]
 fn mobile_setting(s: &neuma_tones::PsalmSetting, text: &str) -> PsalmSetting {
     let utf16 = neuma::Utf16Index::new(text);
     PsalmSetting {

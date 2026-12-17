@@ -1,9 +1,10 @@
 # neuma for the browser
 
-One ES module, `dist/neuma.mjs`, with the engine inlined as gzipped WebAssembly: 459 KB in
-all, 326 KB over the wire with the server's gzip (the engine is 314 KB gzipped, 759 KB
-raw). It fetches nothing, so it works inside sandboxed pages that block other origins; a
-Content Security Policy needs `'wasm-unsafe-eval'` in its `script-src` for it.
+The ES module `dist/neuma.mjs` includes the engine as gzipped WebAssembly. With Binaryen
+132 it measures 418 KiB in all, 307 KiB over the wire with the server's gzip (the engine
+is 299 KiB gzipped, 727 KiB raw). It fetches nothing, so it works inside sandboxed pages
+that block other origins. A Content Security Policy needs `'wasm-unsafe-eval'` in its
+`script-src` for it.
 
 ```sh
 cargo build -p neuma-wasm --target wasm32-unknown-unknown --profile wasm
@@ -37,11 +38,11 @@ out throw an error with the code `unsupported`. Build with
 
 | Features | `neuma.mjs` | gzipped engine |
 | --- | --- | --- |
-| all (the default): `tones`, `pointing`, `font-google`, `font-garamond12` | 459 KB | 314 KB |
-| without `pointing` (automatic pointing's dictionary and model) | 422 KB | 286 KB |
-| one lyric font: `font-google` or `font-garamond12` alone | 451 KB, 422 KB | 308 KB, 286 KB |
-| GABC only (no `tones`), with `font-google` or `font-garamond12` | 356 KB, 327 KB | 236 KB, 215 KB |
-| GABC only, no font tables (lyrics measured by an estimate) | 309 KB | 201 KB |
+| all (the default): `tones`, `pointing`, `font-google`, `font-garamond12` | 418 KiB | 299 KiB |
+| without `pointing` (automatic pointing's dictionary and model) | 380 KiB | 271 KiB |
+| `pointing` with `font-google` or `font-garamond12` | 414 KiB, 405 KiB | 296 KiB, 289 KiB |
+| GABC only (no `tones`), with `font-google` or `font-garamond12` | 323 KiB, 313 KiB | 228 KiB, 220 KiB |
+| GABC only, no font tables (lyrics measured by an estimate) | 310 KiB | 218 KiB |
 
 A lyric font left out measures as the other one, so pick the one the page loads. The `wasm`
 profile optimizes for speed; `CARGO_PROFILE_WASM_OPT_LEVEL=s` makes the engine about 5%
