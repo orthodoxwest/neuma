@@ -1217,6 +1217,39 @@ fn source_map_links_every_note_both_ways() {
 
 #[test]
 #[cfg(feature = "svg")]
+fn decorative_and_crisp_svg_across_writers_and_reuse() {
+    let layout = neuma::Chant::new("(c4) Ky(m)ri(h)e(g) (::)").layout(400.0);
+    let defaults = layout.svg_parts();
+    assert!(defaults.head.contains(r#"role="img" aria-label=""#));
+    assert!(!defaults.to_svg().contains("shape-rendering"));
+    for style in [true, false] {
+        let decorative = SvgOptions::default().with_style(style).with_decorative(true);
+        let hidden = layout.svg_parts_reusing(&defaults, &decorative);
+        assert!(hidden.head.contains(r#"aria-hidden="true" focusable="false""#));
+        assert!(!hidden.head.contains("role=") && !hidden.head.contains("aria-label"));
+        assert_eq!(hidden.lines[0].reused_from, Some(0));
+        let opts = decorative.with_crisp_staff(true);
+        let whole = layout.svg_with(&opts);
+        assert_eq!(whole, layout.display().svg_with(&opts));
+        assert_eq!(whole.contains("<style>"), style);
+        let parts = layout.svg_parts_reusing(&hidden, &opts);
+        assert_eq!(parts, layout.svg_parts_with(&opts));
+        assert_eq!(layout.svg_parts_reusing(&parts, &SvgOptions::default()), defaults);
+        for svg in [whole, parts.to_svg()] {
+            assert!(svg.starts_with(&hidden.head));
+            for class in ["staff", "ledger", "bar"] {
+                assert!(svg.contains(&format!("class=\"neuma-{class}\"")));
+            }
+            for rect in svg.split("<rect ").skip(1).map(|s| s.split_once("/>").unwrap().0) {
+                let line = rect.contains("neuma-staff") || rect.contains("neuma-ledger");
+                assert_eq!(rect.contains(r#"shape-rendering="crispEdges""#), line, "{rect}");
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "svg")]
 fn svg_parts_draw_what_the_svg_draws() {
     for (name, src) in corpus() {
         let eng = parse(&src).score.engrave(&ApproxMeasure, &StyleOptions::default());

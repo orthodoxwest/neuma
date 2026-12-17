@@ -3,7 +3,7 @@
 //   import { init, Chant } from "./neuma.mjs";
 //   await init();                         // once; later calls are synchronous
 //   const chant = new Chant(gabc, { initial: 1 });
-//   const page = chant.layout(600);       // { width, height, svg }, and page.timeline()
+//   const page = chant.layout(600);       // { width, height, firstStaffTop, svg }, and page.timeline()
 //   host.innerHTML = page.svg;
 //   page.noteAt(x, y);                    // note id under a point, or null
 //
@@ -373,6 +373,7 @@ export function noteAtTime(timeline, t) {
 const CHANT_DEFAULTS = {
   initial: 1,
   annotation: true,
+  modeCase: "lower",
   lyricSize: 2.45,
   font: "google",
   everyHyphen: false,
@@ -386,14 +387,14 @@ const FONTS = ["google", "eb-garamond-12", "custom"];
 
 /** The engine's chant options from the glue's, read as `what` takes them. */
 function chantArgs(given, what) {
-  const { initial, annotation, lyricSize, font, everyHyphen, initialScale, initialMargin, shortLastStaff, phraseLines, lyricDrop } =
+  const { initial, annotation, modeCase, lyricSize, font, everyHyphen, initialScale, initialMargin, shortLastStaff, phraseLines, lyricDrop } =
     options(given, CHANT_DEFAULTS, what);
   return [
     Math.min(Math.max(Math.trunc(Number(initial)) || 0, 0), 255),
     annotation ? 1 : 0,
     lyricSize,
     oneOf("font", font, FONTS),
-    (everyHyphen ? 1 : 0) | (shortLastStaff ? 2 : 0) | (phraseLines ? 4 : 0),
+    (everyHyphen ? 1 : 0) | (shortLastStaff ? 2 : 0) | (phraseLines ? 4 : 0) | (oneOf("modeCase", modeCase, ["lower", "upper"]) << 3),
     Number(initialScale),
     Number(initialMargin),
     Number(lyricDrop),
@@ -416,10 +417,10 @@ let relayOut;
 /** A chant's current version. */
 let versionOf;
 
-const VIEW_DEFAULTS = { scale: 6, lastLine: "ragged", maxLines: 0, prefix: "", svg: "whole", ids: true, style: true };
+const VIEW_DEFAULTS = { scale: 6, lastLine: "ragged", maxLines: 0, prefix: "", svg: "whole", ids: true, style: true, decorative: false, crispStaff: false };
 
 /** The engine's layout arguments for a view's options. */
-function viewArgs({ scale, lastLine, maxLines, prefix, svg, ids, style }) {
+function viewArgs({ scale, lastLine, maxLines, prefix, svg, ids, style, decorative, crispStaff }) {
   const lines = oneOf("svg", svg, ["whole", "lines"]) === 1;
   return {
     scale: Number(scale),
@@ -427,7 +428,7 @@ function viewArgs({ scale, lastLine, maxLines, prefix, svg, ids, style }) {
     maxLines: maxLines >>> 0,
     prefix: String(prefix),
     lines,
-    flags: (lines ? 2 | 8 : 0) | (ids ? 0 : 4) | (style ? 0 : 32),
+    flags: (lines ? 2 | 8 : 0) | (ids ? 0 : 4) | (style ? 0 : 32) | (decorative ? 64 : 0) | (crispStaff ? 128 : 0),
   };
 }
 
@@ -460,7 +461,7 @@ export class Chant {
   /**
    * Engraves `gabc` once.
    * @param {string} gabc
-   * @param {{ initial?: number, annotation?: boolean, lyricSize?: number, font?: string,
+   * @param {{ initial?: number, annotation?: boolean, modeCase?: "lower"|"upper", lyricSize?: number, font?: string,
    *   everyHyphen?: boolean, initialScale?: number, initialMargin?: number,
    *   shortLastStaff?: boolean, phraseLines?: boolean, lyricDrop?: number }} [options]
    *   initial: drop-cap height in staves (0 for none, default 1). annotation: show the
@@ -495,7 +496,7 @@ export class Chant {
    * @param {string} tone as for `psalm`
    * @param {{ intone?: "first"|"every"|"never", autoPoint?: boolean,
    *   accents?: "all"|"none"|"outsideFlex", initial?: number,
-   *   annotation?: boolean, lyricSize?: number, font?: string }} [options] `psalm`'s options
+   *   annotation?: boolean, modeCase?: "lower"|"upper", lyricSize?: number, font?: string }} [options] `psalm`'s options
    *   and the constructor's.
    */
   static fromPsalm(text, tone, psalmOptions) {
@@ -653,7 +654,7 @@ export class Chant {
    * with these options at whatever width it has. `view.layout(width)` gives the same page
    * while nothing changed, and a new one, reusing the last one's lines, when something has.
    * @param {{ scale?: number, lastLine?: "ragged"|"justified", maxLines?: number,
-   *   prefix?: string, svg?: "whole"|"lines", ids?: boolean, style?: boolean }} [options] as `layout` takes.
+   *   prefix?: string, svg?: "whole"|"lines", ids?: boolean, style?: boolean, decorative?: boolean, crispStaff?: boolean }} [options] as `layout` takes.
    * @returns {View}
    */
   view(viewOptions) {
@@ -666,7 +667,7 @@ export class Chant {
    * `view`, which gives the same page while nothing changed and reuses lines when it has.
    * @param {number} width
    * @param {{ scale?: number, lastLine?: "ragged"|"justified", maxLines?: number, weights?: object, prefix?: string,
-   *   svg?: "whole"|"lines", ids?: boolean, style?: boolean }} [options]
+   *   svg?: "whole"|"lines", ids?: boolean, style?: boolean, decorative?: boolean, crispStaff?: boolean }} [options]
    *   scale: output units per staff space (default 6; any other value that isn't a
    *   positive number is 6 too). maxLines: keep only the first lines, as
    *   broken for the whole score, for a preview such as an incipit (default 0, all).
@@ -694,8 +695,7 @@ export class Chant {
     });
     const out = takeOutput();
     const nul = out.indexOf("\0");
-    const { width: w, height: h } = JSON.parse(out.slice(0, nul));
-    const page = new Page(PAGE, this, this.#state, at, weights, made, w, h);
+    const page = new Page(PAGE, this, this.#state, at, weights, made, JSON.parse(out.slice(0, nul)));
     if (view.lines) {
       const [head, defs, rest, ...tail] = out.slice(nul + 1).split("\0");
       const lines = [];
@@ -829,7 +829,7 @@ let pageAsked;
 let pageWeights;
 
 /**
- * A layout of a Chant: `width`, `height`, and `svg` or `svgParts`. Its `timeline()` and hit
+ * A layout of a Chant: `width`, `height`, `firstStaffTop` and `svg` or `svgParts`. Its `timeline()` and hit
  * tests answer for the score this page shows for as long as the page is held, whatever the
  * chant has laid out or become since, even after `chant.free()`. `stale` says the chant has
  * changed since. None of them throws for the page's age.
@@ -855,14 +855,15 @@ export class Page {
   }
 
   /** Pages come from `Chant.layout` and `View.layout`. */
-  constructor(token, chant, state, at, weights, handle, width, height) {
+  constructor(token, chant, state, at, weights, handle, size) {
     if (token !== PAGE) throw fail(TypeError, "no-constructor", "pages come from Chant.layout or View.layout");
     this.#chant = chant;
     this.#state = state;
     this.#at = at;
     this.#weights = weights;
-    this.width = width;
-    this.height = height;
+    this.width = size.width;
+    this.height = size.height;
+    this.firstStaffTop = size.firstStaffTop;
     this.#hold(handle);
   }
 

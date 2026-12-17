@@ -105,8 +105,22 @@ pub struct LineBox {
     pub bottom: f32,
     /// y of the staff's middle (staff position 0).
     pub staff: f32,
+    /// Y of the center of the top staff line, or `None` on a line without a staff.
+    pub staff_top: Option<f32>,
     /// y of the line's lyric baseline.
     pub baseline: f32,
+}
+
+impl PlacedLine {
+    pub(crate) fn line_box(&self, scale: f32) -> LineBox {
+        LineBox {
+            top: self.top * scale,
+            bottom: self.bottom * scale,
+            staff: self.staff * scale,
+            staff_top: self.staff_top(scale),
+            baseline: self.baseline * scale,
+        }
+    }
 }
 
 /// A layout as items to draw, for native canvases. Build it with [`Layout::display`].
@@ -172,12 +186,7 @@ impl Layout {
         let mut items = Vec::new();
         let mut lines = Vec::new();
         for line in &self.lines {
-            lines.push(LineBox {
-                top: line.top * s,
-                bottom: line.bottom * s,
-                staff: line.staff * s,
-                baseline: line.baseline * s,
-            });
+            lines.push(line.line_box(s));
             self.push_line(&mut items, line, 0.0);
         }
         self.push_initial(&mut items);

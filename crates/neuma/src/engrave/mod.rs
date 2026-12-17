@@ -176,6 +176,17 @@ pub enum Hyphens {
     EverySyllable,
 }
 
+/// Case of the Roman numeral generated for a numeric `mode` header (1 through 8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ModeCase {
+    /// Lowercase, as in GregorioTeX (viii).
+    #[default]
+    Lower,
+    /// Uppercase (VIII).
+    Upper,
+}
+
 /// How to engrave a score: everything that doesn't depend on the width. Build it with the
 /// `with_*` setters: `StyleOptions::default().with_initial(Initial::Lines(2))`.
 #[derive(Clone, Debug, PartialEq)]
@@ -188,6 +199,8 @@ pub struct StyleOptions {
     pub initial: Initial,
     /// Show the `annotation` headers (or the mode) above the initial.
     pub annotation: bool,
+    /// Case of generated mode numerals. Explicit annotations and mode suffixes keep their spelling.
+    pub mode_case: ModeCase,
     /// Overrides the rules the `language:` header picks.
     pub vowels: Option<VowelRules>,
     /// How long a flat or natural lasts.
@@ -229,6 +242,7 @@ crate::setters!(StyleOptions {
     lyric_size: f32 => with_lyric_size,
     initial: Initial => with_initial,
     annotation: bool => with_annotation,
+    mode_case: ModeCase => with_mode_case,
     vowels: Option<VowelRules> => with_vowels,
     alterations: AlterationScope => with_alterations,
     custos: CustosPolicy => with_custos,
@@ -246,6 +260,7 @@ impl Default for StyleOptions {
             lyric_size: 2.45,
             initial: Initial::default(),
             annotation: true,
+            mode_case: ModeCase::default(),
             vowels: None,
             alterations: AlterationScope::default(),
             custos: CustosPolicy::default(),
@@ -1187,7 +1202,7 @@ impl Score {
             let initial_size = cap / CAP_HEIGHT * scale;
             let annotation_size = size * ANNOTATION_RATIO;
             let annotations = if style.annotation {
-                initial::annotations(&self.header)
+                initial::annotations(&self.header, style.mode_case)
                     .into_iter()
                     .map(|a| {
                         let w = measure.advance(&a, TextStyle::REGULAR) * annotation_size;

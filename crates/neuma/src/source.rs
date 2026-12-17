@@ -271,12 +271,7 @@ impl Layout {
         };
         for (li, line) in self.lines.iter().enumerate() {
             let li = li as u32;
-            map.lines.push(LineBox {
-                top: line.top * s,
-                bottom: line.bottom * s,
-                staff: line.staff * s,
-                baseline: line.baseline * s,
-            });
+            map.lines.push(line.line_box(s));
             // The syllable being gathered on this line, and its left and right.
             let mut open: Option<(u32, f32, f32)> = None;
             let close = |open: &mut Option<(u32, f32, f32)>, map: &mut SourceMap| {

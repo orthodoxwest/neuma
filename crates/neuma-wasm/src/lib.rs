@@ -148,7 +148,7 @@ impl Chant {
         self.summary.as_deref().unwrap_or_default()
     }
 
-    /// Lays the score out at `width` output units: the page, and `{ width, height }`, a NUL,
+    /// Lays the score out at `width` output units: the page, and `{ width, height, firstStaffTop }`, a NUL,
     /// then the SVG (for `Lines` and `ChangedLines`, as `svg_lines` gives it, reusing the lines
     /// of `previous`, the view's last page).
     pub fn layout(&self, width: f32, opts: &LayoutOptions, svg: &SvgOptions, mode: SvgOutput, previous: Option<&Page>) -> (Page, String) {
@@ -158,6 +158,8 @@ impl Chant {
         json::number(&mut out, w);
         out.push_str(",\"height\":");
         json::number(&mut out, h);
+        out.push_str(",\"firstStaffTop\":");
+        json::optional_number(&mut out, layout.first_staff_top());
         out.push_str("}\0");
         let parts = match mode {
             SvgOutput::None => None,

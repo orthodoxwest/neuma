@@ -44,6 +44,38 @@ fn lays_out_with_stable_ids() {
 }
 
 #[test]
+fn mode_case_and_first_staff_top() {
+    let c = chant(KYRIE);
+    let annotation = |page: Page| {
+        page.items
+            .into_iter()
+            .find_map(|item| match item {
+                Item::Text {
+                    role: TextRole::Annotation,
+                    runs,
+                    ..
+                } => Some(runs[0].text.clone()),
+                Item::Glyph { .. } | Item::Rect { .. } | Item::Text { .. } => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(annotation(c.layout(600.0, options()).page()), "viii");
+    c.set_options(ChantOptions {
+        mode_case: Some(ModeCase::Upper),
+        ..ChantOptions::default()
+    });
+    assert_eq!(annotation(c.layout(600.0, options()).page()), "VIII");
+
+    let high = chant("(c4) Hi(m) (::z) Amen()")
+        .layout(600.0, LayoutOptions { scale: 7.0, ..options() })
+        .page();
+    assert_eq!(high.first_staff_top, high.lines[0].staff_top);
+    assert!((high.first_staff_top.unwrap() - (high.lines[0].staff - 21.0)).abs() < 1e-4);
+    assert_eq!(high.lines[1].staff_top, None);
+    assert_eq!(chant("").layout(600.0, options()).page().first_staff_top, None);
+}
+
+#[test]
 fn timeline_and_hit_testing() {
     let c = chant(KYRIE);
     let layout = c.layout(600.0, options());
@@ -86,6 +118,9 @@ fn glyph_outlines_are_absolute_paths() {
         if let Item::Glyph { glyph, .. } = i {
             let g = glyph_outline(*glyph).unwrap();
             assert!(g.path.starts_with('M') && g.width > 0.0);
+            assert!(matches!(g.commands.first(), Some(PathCommand::MoveTo { .. })));
+            assert_eq!(g.commands.last(), Some(&PathCommand::Close));
+            assert_eq!(g.commands.len(), g.path.matches(|c: char| c.is_ascii_alphabetic()).count());
             assert!(
                 g.path.chars().filter(char::is_ascii_alphabetic).all(|c| "MLCZ".contains(c)),
                 "{}",

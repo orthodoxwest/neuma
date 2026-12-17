@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use crate::diag::Diagnostic;
-use crate::engrave::{AlterationScope, CustosPolicy, EngraveCache, Engraving, Hyphens, Initial, StyleOptions};
+use crate::engrave::{AlterationScope, CustosPolicy, EngraveCache, Engraving, Hyphens, Initial, ModeCase, StyleOptions};
 #[cfg(any(feature = "font-google", feature = "font-garamond12"))]
 use crate::fonts::LyricFont;
 use crate::gabc::{Diff, ParseMarks};
@@ -101,6 +101,13 @@ impl ChantOptions {
     #[must_use]
     pub fn with_annotation(mut self, annotation: bool) -> ChantOptions {
         self.style.annotation = annotation;
+        self
+    }
+
+    /// Sets the style's [`mode_case`](StyleOptions::mode_case).
+    #[must_use]
+    pub fn with_mode_case(mut self, mode_case: ModeCase) -> ChantOptions {
+        self.style.mode_case = mode_case;
         self
     }
 

@@ -85,6 +85,42 @@ impl GlyphId {
     }
 }
 
+/// An absolute drawing operation in glyph units, with the origin at the glyph's anchor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PathCommand {
+    /// Start a subpath.
+    MoveTo {
+        /// Starting x.
+        x: f32,
+        /// Starting y.
+        y: f32,
+    },
+    /// Draw a straight segment.
+    LineTo {
+        /// End x.
+        x: f32,
+        /// End y.
+        y: f32,
+    },
+    /// Draw a cubic Bézier segment.
+    CubicTo {
+        /// First control point x.
+        x1: f32,
+        /// First control point y.
+        y1: f32,
+        /// Second control point x.
+        x2: f32,
+        /// Second control point y.
+        y2: f32,
+        /// End x.
+        x: f32,
+        /// End y.
+        y: f32,
+    },
+    /// Close the current subpath.
+    Close,
+}
+
 /// A glyph's outline for a consumer to cache, by stable id.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlyphOutline {
@@ -92,6 +128,52 @@ pub struct GlyphOutline {
     pub d: String,
     /// Width in staff spaces.
     pub width: f32,
+}
+
+impl GlyphOutline {
+    /// The absolute commands of [`Self::d`], in drawing order. Returns an empty vector
+    /// if the path has been replaced with data outside the glyph table's normalized format.
+    #[must_use]
+    pub fn commands(&self) -> Vec<PathCommand> {
+        parse_commands(&self.d).unwrap_or_default()
+    }
+}
+
+// The generator writes one letter per command, followed by space-separated numbers.
+// The next letter (or the end of the path) terminates the last number.
+fn parse_commands(mut path: &str) -> Option<Vec<PathCommand>> {
+    let mut commands = Vec::new();
+    while !path.is_empty() {
+        let (op, rest) = path.split_at_checked(1)?;
+        let end = rest.find(['M', 'L', 'C', 'Z']).unwrap_or(rest.len());
+        let mut args = rest[..end].split_ascii_whitespace();
+        let mut number = || args.next()?.parse::<f32>().ok().filter(|n| n.is_finite());
+        commands.push(match op {
+            "M" => PathCommand::MoveTo {
+                x: number()?,
+                y: number()?,
+            },
+            "L" => PathCommand::LineTo {
+                x: number()?,
+                y: number()?,
+            },
+            "C" => PathCommand::CubicTo {
+                x1: number()?,
+                y1: number()?,
+                x2: number()?,
+                y2: number()?,
+                x: number()?,
+                y: number()?,
+            },
+            "Z" => PathCommand::Close,
+            _ => return None,
+        });
+        if args.next().is_some() {
+            return None;
+        }
+        path = &rest[end..];
+    }
+    Some(commands)
 }
 
 /// The outline for a stable glyph id, or `None` for an unknown id.
@@ -124,6 +206,27 @@ mod tests {
         }
         assert_eq!(GlyphId::Flat.id(), 18);
         assert_eq!(GlyphId::Virgula.id(), 47);
+    }
+
+    #[test]
+    fn commands_reproduce_every_outline() {
+        use std::fmt::Write;
+        for id in GlyphId::ALL {
+            let glyph = glyph_outline(id.id()).unwrap();
+            let mut path = String::new();
+            for command in glyph.commands() {
+                match command {
+                    PathCommand::MoveTo { x, y } => write!(path, "M{x} {y}").unwrap(),
+                    PathCommand::LineTo { x, y } => write!(path, "L{x} {y}").unwrap(),
+                    PathCommand::CubicTo { x1, y1, x2, y2, x, y } => write!(path, "C{x1} {y1} {x2} {y2} {x} {y}").unwrap(),
+                    PathCommand::Close => path.push('Z'),
+                }
+            }
+            assert_eq!(path, glyph.d, "{}", id.name());
+        }
+        for malformed in ["M1", "M1 2 3", "M1 2Z3", "M1 2Q3 4", "M1 2C3 4 5 6 7"] {
+            assert!(parse_commands(malformed).is_none());
+        }
     }
 
     #[test]

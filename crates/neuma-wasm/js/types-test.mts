@@ -4,15 +4,17 @@ import { Chant, engineStats, init, psalm, setLayoutBudget, setLyricMetrics, type
 import * as neuma from "./neuma.mjs";
 
 await init();
-const chant = new Chant("(c4) a(g)", { initial: null, font: "eb-garamond-12" });
-const whole: string = chant.layout(300).svg;
+const chant = new Chant("(c4) a(g)", { initial: null, modeCase: "upper", font: "eb-garamond-12" });
+const whole: string = chant.layout(300, { decorative: true, crispStaff: true }).svg;
 const parts: SvgParts = chant.layout(300, { svg: "lines", ids: false }).svgParts;
-const view = chant.view({ svg: "lines", ids: false });
+const view = chant.view({ svg: "lines", ids: false, decorative: true, crispStaff: true });
 const page = view.layout(400, { weights: { note: 2, mora: null } });
 const top: number = page.svgParts.lines[0].top;
+const staffTop: number | null = page.firstStaffTop;
+const lineTop: number | null = page.timeline().lines[0].staffTop;
 const hit = page.sourceAt(10, 10);
 if (hit) console.log(hit.utf16Start, hit.kind === "note");
-console.log(whole, parts, top, chant.view().layout(300).svg.length, page.elementsAt(3, { unit: "utf8" }));
+console.log(whole, parts, top, staffTop, lineTop, chant.view().layout(300).svg.length, page.elementsAt(3, { unit: "utf8" }));
 console.log(psalm("a * b", "8.G", { intone: null, accents: "outsideFlex" }).notes[0]?.role);
 // `svg` chosen at run time.
 const mode = (globalThis as { lines?: boolean }).lines ? "lines" : "whole";
@@ -38,6 +40,8 @@ try {
   using shown = chant.layout(200);
   shown.noteAt(1, 2);
 }
+// @ts-expect-error only lower or upper are supported
+chant.setOptions({ modeCase: "capital" });
 // @ts-expect-error a misspelled option
 new Chant("(c4) a(g)", { intial: 1 });
 // @ts-expect-error a value not among those taken
