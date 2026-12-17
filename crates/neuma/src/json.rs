@@ -53,6 +53,15 @@ pub fn number(out: &mut String, v: f32) {
     }
 }
 
+/// A number or JSON null.
+#[doc(hidden)]
+pub fn optional_number(out: &mut String, value: Option<f32>) {
+    match value {
+        Some(v) => number(out, v),
+        None => out.push_str("null"),
+    }
+}
+
 fn integer(out: &mut String, v: i64) {
     if v < 0 {
         out.push('-');
@@ -194,6 +203,8 @@ fn line(out: &mut String, l: &LineBox) {
     number(out, l.bottom);
     out.push_str(",\"staff\":");
     number(out, l.staff);
+    out.push_str(",\"staffTop\":");
+    optional_number(out, l.staff_top);
     out.push_str(",\"baseline\":");
     number(out, l.baseline);
     out.push('}');
@@ -417,13 +428,16 @@ pub fn summary(out: &mut String, s: &Summary) {
     out.push('}');
 }
 
-/// A layout: `{ width, height, timeline }`, the timeline only if given (see [`timeline`]).
+/// A layout's width and height. With a [`timeline`], also writes `timeline` and
+/// `firstStaffTop` (null when the first line has no staff or the layout is empty).
 pub fn layout(out: &mut String, size: (f32, f32), timeline: Option<&Timeline>, utf16: Option<&Utf16Index>) {
     out.push_str("{\"width\":");
     number(out, size.0);
     out.push_str(",\"height\":");
     number(out, size.1);
     if let Some(map) = timeline {
+        out.push_str(",\"firstStaffTop\":");
+        optional_number(out, map.lines.first().and_then(|l| l.staff_top));
         out.reserve(map.notes.len() * 460 + 1024);
         out.push_str(",\"timeline\":");
         self::timeline(out, map, utf16);
@@ -434,6 +448,22 @@ pub fn layout(out: &mut String, size: (f32, f32), timeline: Option<&Timeline>, u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staff_positions_in_layout_json() {
+        for src in ["", "(c4) Ky(m)ri(h)e(g) (::z) Amen()"] {
+            let page = crate::Chant::new(src).layout(400.0);
+            let mut out = String::new();
+            layout(&mut out, page.size(), Some(&page.timeline()), None);
+            let mut expected = String::from("\"firstStaffTop\":");
+            optional_number(&mut expected, page.first_staff_top());
+            assert!(out.contains(&expected));
+            if !src.is_empty() {
+                assert!(out.contains(&expected.replace("firstStaffTop", "staffTop")));
+                assert!(out.contains("\"staffTop\":null"));
+            }
+        }
+    }
 
     #[test]
     fn escapes_and_numbers() {

@@ -20,6 +20,7 @@ field any other default):
 | Field | null means |
 |---|---|
 | `ChantOptions.font` | `LyricFont.GOOGLE` (`.google`): Google Fonts' EB Garamond |
+| `ChantOptions.modeCase` | `ModeCase.LOWER` (`.lower`) for Roman numerals generated from modes 1–8 |
 | `LayoutOptions.lastLine` | `LastLine.RAGGED` (`.ragged`) |
 | `PsalmOptions.intone` | `Intone.FIRST_VERSE` (`.firstVerse`): the intonation on the first verse only |
 
@@ -121,9 +122,13 @@ fun Score(chant: Chant, width: Float, version: Long) { // version: chant.version
   6), from the page's top left with y pointing down. Boxes (`Item.Rect`, `SourceElement`)
   are `x, y, w, h` from their top-left corner; a timeline note's notehead center is `cx,
   cy`. Pass the width in points and choose `scale` to suit the text size.
+  Anchor a stanza number at `page.firstStaffTop`, the y coordinate of the first staff's
+  top line. Each line also has `staffTop`. Both are nullable for text without a staff,
+  and an empty page has no first staff.
 - **Glyphs.** Glyphs arrive as ids. Fetch each outline once with
-  `glyphOutline(id)`; it is absolute `M L C Z` path data with nonzero fill. Draw it
-  translated to (x, y) and scaled by the item's `scale`.
+  `glyphOutline(id)`. Its `commands` give the absolute moves, lines, cubic Bézier curves
+  and closes in drawing order. The same outline is available as SVG path data in `path`.
+  Use nonzero fill, translate to (x, y) and scale by the item's `scale`.
 - **Rectangles** are staff lines, ledger lines, stems, bars and episemata.
 - **Text.** Draw lyrics with EB Garamond at the item's x, baseline and size, ligatures off,
   and without the app's own tracking. `ChantOptions.font` (a `LyricFont`) says which EB

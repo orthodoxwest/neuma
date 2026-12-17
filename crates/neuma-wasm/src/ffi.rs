@@ -5,7 +5,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use neuma::{Hyphens, LastLine, LayoutOptions, MetricsTable, SvgOptions, Weights};
+use neuma::{Hyphens, LastLine, LayoutOptions, MetricsTable, ModeCase, SvgOptions, Weights};
 
 use crate::slab::{NONE, Slab};
 use crate::{Chant, ChantOptions, Initial, Page, SvgOutput};
@@ -51,7 +51,7 @@ fn with_chant<R>(handle: f64, f: impl FnOnce(&mut Chant) -> R) -> Option<R> {
 }
 
 /// The chant's options: `style` 1 for a hyphen between every two syllables, 2 for a last
-/// staff ending at the final bar, 4 for phrase lines; `font` 2 for the table
+/// staff ending at the final bar, 4 for phrase lines, 8 for uppercase mode numerals; `font` 2 for the table
 /// [`neuma_set_metrics`] set (the built-in one while none is); `initial_scale` and
 /// `initial_margin` and `lyric_drop` as [`ChantOptions::with_initial_scale`],
 /// [`ChantOptions::with_initial_margin`] and [`ChantOptions::with_lyric_drop`] take them.
@@ -77,6 +77,7 @@ fn chant_options(
         })
         .with_short_last_staff(style & 2 != 0)
         .with_phrase_lines(style & 4 != 0)
+        .with_mode_case(if style & 8 != 0 { ModeCase::Upper } else { ModeCase::Lower })
         .with_initial_scale(initial_scale)
         .with_initial_margin(initial_margin)
         .with_lyric_drop(lyric_drop);
@@ -326,7 +327,8 @@ pub extern "C" fn chant_free(handle: f64) {
 /// gives a line that `previous` (a page, or -1 for none) also had by its index there
 /// (`SvgOutput::ChangedLines`), 16 makes no SVG at all (`SvgOutput::None`, to lay a page out
 /// again for its hit tests), 32 leaves out the `<style>` for a page that styles the classes
-/// itself. Leaves `{ width, height }`, a NUL and the SVG in the output
+/// itself, 64 marks the SVG decorative, 128 requests crisp staff and ledger lines.
+/// Leaves `{ width, height, firstStaffTop }`, a NUL and the SVG in the output
 /// buffer, and returns the new page's handle, or -1 for an unknown chant.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
@@ -334,7 +336,11 @@ pub extern "C" fn chant_free(handle: f64) {
 pub extern "C" fn chant_layout(handle: f64, width: f32, scale: f32, last: u32, max_lines: u32, flags: u32, previous: f64) -> f64 {
     let prefix = input();
     let opts = layout_options(scale, last, max_lines);
-    let mut svg = SvgOptions::default().with_ids(flags & 4 == 0).with_style(flags & 32 == 0);
+    let mut svg = SvgOptions::default()
+        .with_ids(flags & 4 == 0)
+        .with_style(flags & 32 == 0)
+        .with_decorative(flags & 64 != 0)
+        .with_crisp_staff(flags & 128 != 0);
     if !prefix.is_empty() {
         svg = svg.with_prefix(prefix);
     }

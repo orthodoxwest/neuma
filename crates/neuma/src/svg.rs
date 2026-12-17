@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::display::{DisplayList, Item, TextRole};
+use crate::engrave::Ink;
 use crate::glyphs::{GlyphId, UNITS_PER_SPACE};
 use crate::layout::{Layout, LineShape, PlacedLine};
 
@@ -27,6 +28,10 @@ pub struct SvgOptions {
     pub style: bool,
     /// Mark each note's ink with `data-note` and each lyric with `data-syllable`.
     pub ids: bool,
+    /// Hide the SVG from assistive technology when the page already supplies its text.
+    pub decorative: bool,
+    /// Request crisp edges for staff and ledger lines, even without the style block.
+    pub crisp_staff: bool,
 }
 
 impl Default for SvgOptions {
@@ -36,6 +41,8 @@ impl Default for SvgOptions {
             prefix: "neuma".into(),
             style: true,
             ids: true,
+            decorative: false,
+            crisp_staff: false,
         }
     }
 }
@@ -59,6 +66,20 @@ impl SvgOptions {
     #[must_use]
     pub fn with_style(mut self, style: bool) -> SvgOptions {
         self.style = style;
+        self
+    }
+
+    /// Sets [`decorative`](Self::decorative).
+    #[must_use]
+    pub fn with_decorative(mut self, decorative: bool) -> SvgOptions {
+        self.decorative = decorative;
+        self
+    }
+
+    /// Sets [`crisp_staff`](Self::crisp_staff).
+    #[must_use]
+    pub fn with_crisp_staff(mut self, crisp_staff: bool) -> SvgOptions {
+        self.crisp_staff = crisp_staff;
         self
     }
 
@@ -131,11 +152,11 @@ impl Layout {
             items.clear();
             self.push_line(&mut items, line, 0.0);
             used.add(&items);
-            write_items(&mut out, &items, &p, opts.ids);
+            write_items(&mut out, &items, &p, opts);
         }
         items.clear();
         self.push_initial(&mut items);
-        write_items(&mut out, &items, &p, opts.ids);
+        write_items(&mut out, &items, &p, opts);
         out.push_str("</svg>");
         // Only now do we know which definitions belong before the first line.
         if used.ids().next().is_some() {
@@ -169,7 +190,7 @@ impl Layout {
     /// [`reused_from`](SvgLine::reused_from) says which line of `previous` it repeats: a page
     /// showing `previous` replaces only the lines where that is `None`, and moves the rest.
     /// The result is otherwise the same as `svg_parts_with`'s. Parts written with another
-    /// prefix or `ids` setting reuse nothing.
+    /// prefix, `ids` or `crisp_staff` setting reuse nothing.
     ///
     /// Only what `previous` keeps privately is read, so its public `lines` may have been
     /// drained into a page or changed: what is reused is always the engine's own SVG.
@@ -194,7 +215,9 @@ impl Layout {
         let p = prefix(opts);
         // Only what the parts keep privately is read: the caller may have taken or changed
         // the public lines.
-        let previous = previous.map(|q| &q.drawn).filter(|d| d.prefix == p && d.ids == opts.ids);
+        let previous = previous
+            .map(|q| &q.drawn)
+            .filter(|d| d.prefix == p && d.ids == opts.ids && d.crisp_staff == opts.crisp_staff);
         let old: &[DrawnLine] = previous.map_or(&[], |d| &d.lines);
         let mut taken = vec![false; old.len()];
         // The previous lines by what they draw from, and by their SVG.
@@ -224,7 +247,7 @@ impl Layout {
                     let mut glyphs = Glyphs::default();
                     glyphs.add(&items);
                     let mut svg = String::with_capacity(items.len() * 96);
-                    write_items(&mut svg, &items, &p, opts.ids);
+                    write_items(&mut svg, &items, &p, opts);
                     let svg_hash = hash_str(&svg);
                     (Arc::<str>::from(svg), svg_hash, glyphs)
                 }
@@ -259,13 +282,14 @@ impl Layout {
             items.clear();
             self.push_initial(&mut items);
             used.add(&items);
-            write_items(&mut rest, &items, &p, opts.ids);
+            write_items(&mut rest, &items, &p, opts);
         }
         let (width, height) = self.size();
         let head_of = HeadOf {
             width: width.to_bits(),
             height: height.to_bits(),
             style: opts.style,
+            decorative: opts.decorative,
             font_family: opts.font_family.clone(),
             alt_text: self.eng.alt_text.clone(),
         };
@@ -291,6 +315,7 @@ impl Layout {
             drawn: Drawn {
                 prefix: p,
                 ids: opts.ids,
+                crisp_staff: opts.crisp_staff,
                 lines: drawn,
                 head: kept_head,
                 head_of,
@@ -338,6 +363,7 @@ impl Layout {
 struct Drawn {
     prefix: String,
     ids: bool,
+    crisp_staff: bool,
     lines: Vec<DrawnLine>,
     head: String,
     head_of: HeadOf,
@@ -349,6 +375,7 @@ struct HeadOf {
     width: u32,
     height: u32,
     style: bool,
+    decorative: bool,
     font_family: String,
     alt_text: String,
 }
@@ -527,12 +554,17 @@ fn prefix(opts: &SvgOptions) -> String {
 fn write_head(out: &mut String, width: f32, height: f32, alt_text: &str, p: &str, opts: &SvgOptions) {
     let _ = write!(
         out,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" class="{p}" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label=""#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" class="{p}" width="{w}" height="{h}" viewBox="0 0 {w} {h}""#,
         w = n(width),
         h = n(height)
     );
-    escape(alt_text, out);
-    out.push_str("\">");
+    if opts.decorative {
+        out.push_str(r#" aria-hidden="true" focusable="false">"#);
+    } else {
+        out.push_str(r#" role="img" aria-label=""#);
+        escape(alt_text, out);
+        out.push_str("\">");
+    }
     if opts.style {
         let _ = write!(
             out,
@@ -585,15 +617,14 @@ impl DisplayList {
             write_defs(&mut out, &used, scale, &p);
             out.push_str("</defs>");
         }
-        write_items(&mut out, &self.items, &p, opts.ids);
+        write_items(&mut out, &self.items, &p, opts);
         out.push_str("</svg>");
         out
     }
 }
 
-/// Writes the elements for `items`; `ids` adds the `data-note` and `data-syllable`
-/// attributes.
-fn write_items(out: &mut String, items: &[Item], p: &str, ids: bool) {
+/// Writes the elements for `items`.
+fn write_items(out: &mut String, items: &[Item], p: &str, opts: &SvgOptions) {
     // The scale's part of the glyph ids, for the last scale seen (a layout has one).
     let mut tag = None;
     for item in items {
@@ -619,7 +650,7 @@ fn write_items(out: &mut String, items: &[Item], p: &str, ids: bool) {
                 out.push_str("\" y=\"");
                 push_n(out, *y);
                 push_class(out, p, role.class());
-                if ids {
+                if opts.ids {
                     data_note(out, *note, *through);
                 }
                 out.push_str("/>");
@@ -642,7 +673,10 @@ fn write_items(out: &mut String, items: &[Item], p: &str, ids: bool) {
                 out.push_str("\" height=\"");
                 push_n(out, *h);
                 push_class(out, p, role.class());
-                if ids {
+                if opts.crisp_staff && matches!(role, Ink::Staff | Ink::Ledger) {
+                    out.push_str(r#" shape-rendering="crispEdges""#);
+                }
+                if opts.ids {
                     data_note(out, *note, *through);
                 }
                 out.push_str("/>");
@@ -670,7 +704,7 @@ fn write_items(out: &mut String, items: &[Item], p: &str, ids: bool) {
                 push_n(out, *size);
                 push_class(out, p, class);
                 if let Some(s) = syllable
-                    && ids
+                    && opts.ids
                 {
                     out.push_str(" data-syllable=\"");
                     crate::decimal::push_u64(out, *s as u64);

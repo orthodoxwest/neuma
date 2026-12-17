@@ -209,14 +209,14 @@ pub use diag::{Diagnostic, Fix, Severity};
 #[doc(inline)]
 pub use display::{DisplayList, Item, LineBox, NoteRef, TextRole, TextRun};
 #[doc(inline)]
-pub use engrave::{AlterationScope, CustosPolicy, Engraving, Hyphens, Initial, Ink, StyleOptions};
+pub use engrave::{AlterationScope, CustosPolicy, Engraving, Hyphens, Initial, Ink, ModeCase, StyleOptions};
 #[doc(inline)]
 #[cfg(any(feature = "font-google", feature = "font-garamond12"))]
 pub use fonts::LyricFont;
 #[doc(inline)]
 pub use gabc::{Parsed, parse};
 #[doc(inline)]
-pub use glyphs::{GlyphOutline, glyph_outline};
+pub use glyphs::{GlyphOutline, PathCommand, glyph_outline};
 #[doc(inline)]
 pub use layout::{LastLine, Layout, LayoutOptions};
 #[doc(inline)]

@@ -246,6 +246,12 @@ pub(crate) struct PlacedLine {
     pub shape: Arc<LineShape>,
 }
 
+impl PlacedLine {
+    pub(crate) fn staff_top(&self, scale: f32) -> Option<f32> {
+        (!self.staffless).then_some((self.staff - HALF_STAFF) * scale)
+    }
+}
+
 impl std::ops::Deref for PlacedLine {
     type Target = LineShape;
 
@@ -447,6 +453,13 @@ impl Layout {
     #[must_use]
     pub fn size(&self) -> (f32, f32) {
         (self.width * self.scale, self.height * self.scale)
+    }
+
+    /// Y of the center of the top staff line, in output units from the layout's top.
+    /// Returns `None` for an empty layout or a first line of text without a staff.
+    #[must_use]
+    pub fn first_staff_top(&self) -> Option<f32> {
+        self.lines.first()?.staff_top(self.scale)
     }
 
     /// How many lines (staves) the layout has.
@@ -2293,6 +2306,36 @@ impl Engraving {
 mod tests {
     use super::*;
     use crate::{ApproxMeasure, Initial, StyleOptions, parse};
+
+    #[test]
+    fn staff_top_tracks_the_drawn_staff() {
+        use crate::{Chant, Ink, Item};
+        assert_eq!(Chant::new("").layout(400.0).first_staff_top(), None);
+        for pitch in ['g', 'k', 'l', 'm'] {
+            let chant = Chant::new(&format!("(c4) Ky({pitch})ri(h)e(g) (::z) Amen()"));
+            let mut layout = chant.layout_with(400.0, &LayoutOptions::default().with_scale(7.5));
+            let display = layout.display();
+            let top = layout.first_staff_top().unwrap();
+            let drawn = display
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    Item::Rect {
+                        role: Ink::Staff, y, h, ..
+                    } => Some(y + h / 2.0),
+                    _ => None,
+                })
+                .unwrap();
+            assert!((top - drawn).abs() < 1e-4);
+            assert_eq!(display.lines[0].staff_top, Some(top));
+            assert_eq!(display.lines[1].staff_top, None);
+            assert_eq!(layout.timeline().lines, display.lines);
+            assert_eq!(layout.source_map().lines, display.lines);
+            // A page containing only the final rubric has no staff.
+            layout.lines = Lines::new(layout.lines[1..].to_vec());
+            assert_eq!(layout.first_staff_top(), None);
+        }
+    }
 
     #[test]
     fn the_breakers_closings_match_each_lines_own() {

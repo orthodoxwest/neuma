@@ -63,6 +63,16 @@ pub fn set_lyric_metrics(bytes: Vec<u8>) -> bool {
     }
 }
 
+/// Case of the Roman numeral generated from a numeric mode header.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum ModeCase {
+    /// Lowercase (viii).
+    #[default]
+    Lower,
+    /// Uppercase (VIII).
+    Upper,
+}
+
 /// How a score is engraved. Every field has a default, so `ChantOptions()` is the usual
 /// one; values the engine can't use keep their defaults.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
@@ -104,6 +114,9 @@ pub struct ChantOptions {
     /// (GregorioTeX's) by default. Less sets the lyrics nearer their staff.
     #[uniffi(default = 3.3)]
     pub lyric_drop: f32,
+    /// Case of generated mode numerals. Null defaults to lowercase.
+    #[uniffi(default)]
+    pub mode_case: Option<ModeCase>,
 }
 
 impl Default for ChantOptions {
@@ -119,6 +132,7 @@ impl Default for ChantOptions {
             short_last_staff: false,
             phrase_lines: false,
             lyric_drop: 3.3,
+            mode_case: None,
         }
     }
 }
@@ -128,6 +142,10 @@ impl From<ChantOptions> for neuma::ChantOptions {
         let options = neuma::ChantOptions::default()
             .with_initial(neuma::Initial::from_staves(o.initial.into()))
             .with_annotation(o.annotation)
+            .with_mode_case(match o.mode_case.unwrap_or_default() {
+                ModeCase::Lower => neuma::ModeCase::Lower,
+                ModeCase::Upper => neuma::ModeCase::Upper,
+            })
             .with_lyric_size(o.lyric_size)
             .with_font(o.font.unwrap_or_default().into())
             .with_initial_scale(o.initial_scale)
@@ -418,8 +436,10 @@ pub enum Item {
 pub struct LineBox {
     pub top: f32,
     pub bottom: f32,
-    /// y of the staff's middle line.
+    /// y of the staff's center.
     pub staff: f32,
+    /// Y of the top staff line, or null for a line without a staff.
+    pub staff_top: Option<f32>,
     /// y of the lyrics' baseline.
     pub baseline: f32,
 }
@@ -542,6 +562,8 @@ pub struct ChantTimeline {
 pub struct Page {
     pub width: f32,
     pub height: f32,
+    /// Y of the first staff's top line, or null if the page is empty or starts without a staff.
+    pub first_staff_top: Option<f32>,
     /// One staff space, in output units.
     pub staff_space: f32,
     pub items: Vec<Item>,
@@ -550,11 +572,44 @@ pub struct Page {
     pub alt_text: String,
 }
 
+/// An absolute operation in glyph units. Apply the glyph item's translation and scale.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum PathCommand {
+    /// Start a subpath.
+    MoveTo { x: f32, y: f32 },
+    /// Draw a straight segment.
+    LineTo { x: f32, y: f32 },
+    /// Draw a cubic Bézier through two control points to (x, y).
+    CubicTo {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        x: f32,
+        y: f32,
+    },
+    /// Close the current subpath.
+    Close,
+}
+
+impl From<neuma::PathCommand> for PathCommand {
+    fn from(command: neuma::PathCommand) -> Self {
+        match command {
+            neuma::PathCommand::MoveTo { x, y } => Self::MoveTo { x, y },
+            neuma::PathCommand::LineTo { x, y } => Self::LineTo { x, y },
+            neuma::PathCommand::CubicTo { x1, y1, x2, y2, x, y } => Self::CubicTo { x1, y1, x2, y2, x, y },
+            neuma::PathCommand::Close => Self::Close,
+        }
+    }
+}
+
 /// A glyph's outline: absolute `M L C Z` path data with nonzero fill, in the units an
 /// item's `scale` converts from.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct GlyphOutline {
     pub path: String,
+    /// The same path as typed operations in drawing order.
+    pub commands: Vec<PathCommand>,
     /// The glyph's width in staff spaces.
     pub width: f32,
 }
@@ -563,7 +618,11 @@ pub struct GlyphOutline {
 #[uniffi::export]
 pub fn glyph_outline(id: i32) -> Option<GlyphOutline> {
     let id = u16::try_from(id).ok()?;
-    neuma::glyph_outline(id).map(|g| GlyphOutline { path: g.d, width: g.width })
+    neuma::glyph_outline(id).map(|g| GlyphOutline {
+        commands: g.commands().into_iter().map(PathCommand::from).collect(),
+        path: g.d,
+        width: g.width,
+    })
 }
 
 /// One score: engraved once, laid out on demand, and updated in place as it is edited.
@@ -822,6 +881,7 @@ impl ChantLayout {
         Page {
             width: list.width,
             height: list.height,
+            first_staff_top: self.layout.first_staff_top(),
             staff_space: list.staff_space,
             items: list.items.into_iter().filter_map(item).collect(),
             lines: list
@@ -831,6 +891,7 @@ impl ChantLayout {
                     top: l.top,
                     bottom: l.bottom,
                     staff: l.staff,
+                    staff_top: l.staff_top,
                     baseline: l.baseline,
                 })
                 .collect(),

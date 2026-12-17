@@ -81,6 +81,8 @@ export interface ChantOptions {
   initial?: Opt<number>;
   /** Show the annotation (or mode) above the initial; default true. */
   annotation?: Opt<boolean>;
+  /** Case of Roman numerals generated for modes 1–8. Defaults to "lower". */
+  modeCase?: Opt<"lower" | "upper">;
   /** Lyric size in staff spaces; default 2.45. */
   lyricSize?: Opt<number>;
   /** Default "google". */
@@ -153,6 +155,10 @@ export interface ViewOptions {
   ids?: Opt<boolean>;
   /** false leaves out the SVG's `<style>`, for a page that styles the classes; default true. */
   style?: Opt<boolean>;
+  /** Hide the SVG from assistive technology when the page supplies its text. Defaults to false. */
+  decorative?: Opt<boolean>;
+  /** Request crisp edges on staff and ledger lines. Defaults to false. */
+  crispStaff?: Opt<boolean>;
 }
 
 export interface LayoutOptions extends ViewOptions {
@@ -258,8 +264,10 @@ export interface PauseBar {
 export interface LineBox {
   top: number;
   bottom: number;
-  /** The staff's middle line. */
+  /** The staff's center. */
   staff: number;
+  /** Y of the top staff line, or null for a line without a staff. */
+  staffTop: number | null;
   /** The lyrics'. */
   baseline: number;
 }
@@ -495,6 +503,8 @@ export class Page {
   private constructor();
   readonly width: number;
   readonly height: number;
+  /** Y of the top staff line in output units, or null for an empty or staffless first line. */
+  readonly firstStaffTop: number | null;
   /** With `svg: "whole"`. */
   svg?: string;
   /** With `svg: "lines"`. */

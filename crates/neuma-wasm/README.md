@@ -81,10 +81,21 @@ handing that font's `neuma-metrics` table to `setLyricMetrics(bytes)`, so the ly
 spaced as drawn. A page whose stylesheet styles the SVG's classes lays out with
 `{ style: false }`, which leaves out the SVG's own `<style>`.
 
-`page` is a `Page`: `{ width, height, svg }`, its `timeline()`, made on the first call, and
+For uppercase mode numerals, pass `{ modeCase: "upper" }` to `Chant`. This changes only
+the Roman numerals generated for numeric modes 1–8. Explicit annotations, modifiers and
+differentiae keep their spelling. The default is `"lower"`.
+
+When the page already supplies the chant text, pass `{ decorative: true }` to `layout`
+or `view` to hide the SVG from assistive technology. Use `{ crispStaff: true }` to request
+crisp edges for staff and ledger lines, including when `style` is false.
+
+`page` is a `Page`: `{ width, height, firstStaffTop, svg }`, its `timeline()`, made on the first call, and
 its hit tests (below). Every position is in output units (staff spaces times `scale`, the
 SVG's user units) from the layout's top left, with y down. A box is `x`, `y`, `w`, `h` from
 its top-left corner; a point that is a center is named `cx`, `cy`.
+Use `page.firstStaffTop` to align a stanza number with the first staff's top line,
+even when high notes add space above it. It is `null` for an empty page or a first
+line without a staff.
 
 A page answers for the score it shows for as long as it lives, whatever the chant has laid
 out or become since: a thumbnail made with `maxLines: 1` leaves the main page's hit tests
@@ -199,8 +210,8 @@ same.
     strokes of a double bar in it. A mediant or flex gives the bar it sits at. `null` when
     no bar is drawn for the pause, as for a mediant or flex written as text alone: a cursor
     then stays at the note before it.
-- **`timeline.lines`**: each line's `top`, `bottom`, `staff` (the middle line) and
-  `baseline` (the lyrics).
+- **`timeline.lines`**: each line's `top`, `bottom`, `staff` (the center),
+  `staffTop` (the top staff line, or `null` without a staff) and `baseline` (the lyrics).
 - **`timeline.duration`**: the total length.
 
 `noteAtTime(timeline, t)` returns the note sounding at time `t`, or `null` during a pause,

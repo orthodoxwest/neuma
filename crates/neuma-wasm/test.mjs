@@ -222,6 +222,35 @@ const spelled = psalmDisplay("Deliver me from blood\\-guiltiness, O God * thou t
 // A spelling hyphen is "-" and a word joiner, so a line never breaks at it, as is each held "–".
 assert.ok(spelled.verses[0].runs.map((r) => r.text).join("").startsWith("Deliver me from blood-\u2060guiltiness,"));
 assert.ok(psalmDisplay("Lord, remember · Dávid, – – * and all his trouble.", "8.G").verses[0].runs.some((r) => r.kind === "held" && r.text === "–\u2060"));
+// A generated numeral, the first staff's position and the SVG of a verse with a high note.
+{
+  const verse = new Chant("mode: 8;\nmode-differentia: g;\n%%\n(c4) Ky(m)ri(h)e(g) (::)");
+  const original = verse.layout(400);
+  assert.match(original.svg, />viii g<\/text>/);
+  assert.match(original.svg, /role="img" aria-label="/);
+  assert.doesNotMatch(original.svg, /aria-hidden|shape-rendering/);
+  assert.equal(verse.setOptions({ modeCase: "lower" }), false);
+  assert.equal(verse.setOptions({ modeCase: "upper" }), true);
+  const page = verse.layout(400, { scale: 7, decorative: true, crispStaff: true });
+  assert.match(page.svg, />VIII g<\/text>/);
+  assert.match(page.svg, /aria-hidden="true" focusable="false"/);
+  assert.doesNotMatch(page.svg, /role="img"|aria-label=/);
+  assert.match(page.svg, /class="neuma-staff" shape-rendering="crispEdges"/);
+  assert.match(page.svg, /class="neuma-ledger" shape-rendering="crispEdges"/);
+  const line = page.timeline().lines[0];
+  assert.equal(page.firstStaffTop, line.staffTop);
+  assert.ok(Math.abs(page.firstStaffTop - (line.staff - 3 * 7)) < 0.001);
+  const view = verse.view({ scale: 7, svg: "lines", style: false, decorative: true, crispStaff: true });
+  const parts = view.layout(400);
+  assert.equal(parts.firstStaffTop, page.firstStaffTop);
+  assert.match(parts.svgParts.head, /aria-hidden="true"/);
+  assert.doesNotMatch(parts.svgParts.head, /<style|aria-label=/);
+  assert.match(parts.svgParts.lines[0].svg, /class="neuma-staff" shape-rendering="crispEdges"/);
+  assert.equal(new Chant("").layout(400).firstStaffTop, null);
+  const rubric = new Chant("(c4) Hi(m) (::z) Amen()").layout(400);
+  assert.equal(rubric.timeline().lines[1].staffTop, null);
+}
+
 // Misspelled options throw rather than fall back.
 assert.throws(() => psalmDisplay(plain, "8.G", { accents: "outside-flex" }), /accents must be/);
 assert.throws(() => psalm(plain, "8.G", { intone: "always" }), /intone must be/);
@@ -260,6 +289,7 @@ assert.throws(() => Chant.fromTone("8.G", { annotaton: false }), invalid);
   assert.throws(() => c.layout(300, { weights: { notes: 2 } }), { ...invalid, message: /weights has no option "notes"/ });
   assert.throws(() => c.view({ svg: "line" }), invalid);
   assert.throws(() => c.view({ weights: {} }), invalid, "a view takes weights per layout");
+  assert.throws(() => c.setOptions({ modeCase: "caps" }), invalid);
   // A page's style, as the Rust options and the mobile bindings set it.
   const word = "(c4) BE(g)ne(h)dí(g)cam(h)us(g) Dó(h)mi(g)no.(g) (::)";
   const hyphens = (o) => (new Chant(word, o).layout(900).svg.match(/class="neuma-hyphen"/g) || []).length;

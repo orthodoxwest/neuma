@@ -1,6 +1,7 @@
 //! The drop-cap initial and the annotations above it (docs/DESIGN.md,
 //! "Lyrics and text measurement", under Initials).
 
+use super::ModeCase;
 use crate::score::{Header, Lyric};
 
 /// The tallest initial, in staves.
@@ -349,9 +350,9 @@ pub(crate) fn split_initial(lyric: &Lyric) -> Option<(String, Lyric)> {
 }
 
 /// The lines shown above the initial: the `annotation` headers (at most two, the first on
-/// top), or else the mode written as a lower-case roman numeral, as GregorioTeX prints it,
-/// with its modifier and differentia.
-pub(crate) fn annotations(header: &Header) -> Vec<String> {
+/// top), or else the mode with its modifier and differentia. Only numeric modes 1–8
+/// generate a Roman numeral.
+pub(crate) fn annotations(header: &Header, case: ModeCase) -> Vec<String> {
     let given: Vec<String> = header
         .get_all("annotation")
         .map(strip_tex)
@@ -365,7 +366,13 @@ pub(crate) fn annotations(header: &Header) -> Vec<String> {
         return Vec::new();
     };
     let mut line = match mode.parse::<u32>() {
-        Ok(n) if (1..=8).contains(&n) => ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii"][n as usize - 1].to_string(),
+        Ok(n) if (1..=8).contains(&n) => {
+            let mut numeral = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii"][n as usize - 1].to_string();
+            if case == ModeCase::Upper {
+                numeral.make_ascii_uppercase();
+            }
+            numeral
+        }
         _ => mode,
     };
     for name in ["mode-modifier", "mode-differentia"] {
@@ -495,24 +502,41 @@ mod tests {
     #[test]
     fn annotations_and_summary_read_tex_commands() {
         let src = "name: \\'Echos \\ae{} \\oe;\nannotation: \\textcolor{red}{Ant.};\n%%\n(c4) A(g)";
-        assert_eq!(annotations(&parse(src).score.header), ["Ant."]);
+        assert_eq!(annotations(&parse(src).score.header, ModeCase::Lower), ["Ant."]);
         let summary = crate::summarize(src);
         assert_eq!(summary.name.as_deref(), Some("Échos æ œ"));
         assert_eq!(summary.annotations, ["Ant."]);
     }
 
     #[test]
+    fn uppercase_only_generated_numerals() {
+        for (n, numeral) in ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"].iter().enumerate() {
+            let src = format!("mode: {};\nmode-modifier: t. irr.;\nmode-differentia: g;\n%%\n(c4)", n + 1);
+            assert_eq!(
+                annotations(&parse(&src).score.header, ModeCase::Upper),
+                [format!("{numeral} t. irr. g")]
+            );
+        }
+        for mode in ["per", "c", "9", "iv"] {
+            let src = format!("mode: {mode};\n%%\n(c4)");
+            assert_eq!(annotations(&parse(&src).score.header, ModeCase::Upper), [mode]);
+        }
+        let h = parse("annotation: Ant.;\nannotation: viii g;\nmode: 8;\n%%\n(c4)").score.header;
+        assert_eq!(annotations(&h, ModeCase::Upper), ["Ant.", "viii g"]);
+    }
+
+    #[test]
     fn annotation_lines() {
         let h = parse("annotation: Ant.;\nannotation: VIII G;\nmode: 8;\n%%\n(c4)").score.header;
-        assert_eq!(annotations(&h), ["Ant.", "VIII G"]);
+        assert_eq!(annotations(&h, ModeCase::Lower), ["Ant.", "VIII G"]);
         let h = parse("mode: 8;\nmode-differentia: G;\n%%\n(c4)").score.header;
-        assert_eq!(annotations(&h), ["viii G"]);
+        assert_eq!(annotations(&h, ModeCase::Lower), ["viii G"]);
         let h = parse("mode: 2;\n%%\n(c4)").score.header;
-        assert_eq!(annotations(&h), ["ii"]);
+        assert_eq!(annotations(&h, ModeCase::Lower), ["ii"]);
         let h = parse("annotation: {\\sc Ps.};\n%%\n(c4)").score.header;
-        assert_eq!(annotations(&h), ["Ps."]);
+        assert_eq!(annotations(&h, ModeCase::Lower), ["Ps."]);
         let h = parse("mode: per.;\n%%\n(c4)").score.header;
-        assert_eq!(annotations(&h), ["per."]);
-        assert!(annotations(&parse("(c4)").score.header).is_empty());
+        assert_eq!(annotations(&h, ModeCase::Lower), ["per."]);
+        assert!(annotations(&parse("(c4)").score.header, ModeCase::Lower).is_empty());
     }
 }

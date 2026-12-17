@@ -402,16 +402,7 @@ impl Layout {
                 t += n.duration;
             }
         }
-        let lines = self
-            .lines
-            .iter()
-            .map(|l| LineBox {
-                top: l.top * s,
-                bottom: l.bottom * s,
-                staff: l.staff * s,
-                baseline: l.baseline * s,
-            })
-            .collect();
+        let lines = self.lines.iter().map(|l| l.line_box(s)).collect();
         Timeline {
             notes,
             pauses,
