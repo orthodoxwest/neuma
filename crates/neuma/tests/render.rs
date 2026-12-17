@@ -3,7 +3,9 @@
 use std::fs;
 use std::path::Path;
 
-use neuma::{ApproxMeasure, Initial, Item, LayoutOptions, StyleOptions, SvgOptions, TextRole, Weights, parse};
+#[cfg(feature = "svg")]
+use neuma::SvgOptions;
+use neuma::{ApproxMeasure, Initial, Item, LayoutOptions, StyleOptions, TextRole, Weights, parse};
 
 /// Style without a drop cap, for tests about where syllables fall.
 static NO_INITIAL: std::sync::LazyLock<StyleOptions> = std::sync::LazyLock::new(|| StyleOptions::default().with_initial(Initial::None));
@@ -65,6 +67,7 @@ fn narrower_means_more_lines() {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn output_is_deterministic() {
     for (_, src) in corpus() {
         let score = parse(&src).score;
@@ -75,6 +78,7 @@ fn output_is_deterministic() {
     }
 }
 
+#[cfg(feature = "svg")]
 fn render(src: &str, width: f32) -> String {
     let eng = parse(src).score.engrave(&ApproxMeasure, &StyleOptions::default());
     eng.layout(width).svg()
@@ -104,6 +108,7 @@ fn lyric_on_break_only_syllable_is_kept() {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn svg_drops_characters_xml_forbids() {
     let svg = render("(c4) A\u{1}B\u{7f}(g)", 400.0);
     assert!(!svg.contains('\u{1}'));
@@ -125,6 +130,7 @@ fn non_finite_sizes_stay_finite() {
             let layout = eng.layout_with(width, &LayoutOptions::default().with_scale(scale));
             let (w, h) = layout.size();
             assert!(w.is_finite() && h.is_finite(), "{width} {scale}: {w} {h}");
+            #[cfg(feature = "svg")]
             assert!(!layout.svg().contains("inf"));
         }
     }
@@ -384,6 +390,7 @@ fn tall_initials_fit_the_staves_they_span() {
 }
 
 #[test]
+#[cfg(any(feature = "font-google", feature = "font-garamond12"))]
 fn one_line_initial_runs_from_the_top_line_to_the_lyric_baseline() {
     use neuma::{LyricFont, TextMeasure};
     // As in Solesmes books: the capital's cap height spans the first staff's top line to the
@@ -1034,6 +1041,7 @@ fn an_end_of_line_custos_keeps_gregorios_gap() {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn lyrics_are_drawn_at_their_measured_advances() {
     // A browser that hints the lyric face rounds each glyph's advance to a whole pixel, so a
     // syllable drawn on its own ends up to a pixel or more away from where it was measured to
@@ -1048,6 +1056,7 @@ fn lyrics_are_drawn_at_their_measured_advances() {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn versicle_signs_are_drawn_heavier() {
     // GregorioTeX's ℣ and ℟ are heavier than a text face's; the SVG strokes them.
     let eng = parse("(c4) <sp>V/</sp> Ve(g)ni(h) <sp>R/</sp> Do(g)")
@@ -1207,6 +1216,7 @@ fn source_map_links_every_note_both_ways() {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn svg_parts_draw_what_the_svg_draws() {
     for (name, src) in corpus() {
         let eng = parse(&src).score.engrave(&ApproxMeasure, &StyleOptions::default());
@@ -1223,6 +1233,7 @@ fn svg_parts_draw_what_the_svg_draws() {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn svg_lines_keep_their_strings_when_lines_above_change() {
     let opts = SvgOptions::default().with_ids(false);
     let lines = |src: &str| {
@@ -1242,6 +1253,7 @@ fn svg_lines_keep_their_strings_when_lines_above_change() {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn glyph_ids_differ_by_scale() {
     // Two scores at different sizes on one page: an id names one drawing of a glyph, so a
     // `<use>` in either finds its own size.
@@ -1264,6 +1276,7 @@ fn glyph_ids_differ_by_scale() {
 }
 
 #[test]
+#[cfg(feature = "svg")]
 fn the_a_sign_is_slashed_like_the_others() {
     // GregorioTeX's `<sp>A/</sp>` is an A with a slash through it, drawn heavy and red like
     // ℣ and ℟; a horizontal strike would read as struck-out text.

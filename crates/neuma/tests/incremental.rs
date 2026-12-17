@@ -5,7 +5,9 @@
 //! some rarer notation. `NEUMA_CORPUS=<dir>` runs every `.gabc` in a directory as well (the
 //! GregoBase corpus takes a few minutes in release); `NEUMA_EDITS=<n>` sets the edits per score.
 
-use neuma::{ApproxMeasure, Chant, ChantOptions, Initial, LastLine, LayoutOptions, StyleOptions, SvgOptions, SvgParts, Utf16Index, parse};
+use neuma::{ApproxMeasure, Chant, ChantOptions, Initial, LastLine, LayoutOptions, StyleOptions, Utf16Index, parse};
+#[cfg(feature = "svg")]
+use neuma::{SvgOptions, SvgParts};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,6 +21,7 @@ fn chant(style: &StyleOptions) -> Chant {
 }
 
 /// Parts as they draw, leaving out which lines were reused.
+#[cfg(feature = "svg")]
 fn drawn(p: &SvgParts) -> (f32, f32, &str, &str, Vec<(f32, &str)>, &str) {
     let lines = p.lines.iter().map(|l| (l.top, &*l.svg)).collect();
     (p.width, p.height, &p.head, &p.defs, lines, &p.rest)
@@ -214,6 +217,7 @@ fn check(name: &str, src: &str, seed: u64, edits: usize) {
     let initial = [Initial::Lines(1), Initial::None, Initial::Lines(2)][rng.below(3)];
     let style = StyleOptions::default().with_initial(initial);
     let mut chant = chant(&style);
+    #[cfg(feature = "svg")]
     let mut shown: Option<SvgParts> = None;
     let mut _held = None;
     let mut width = WIDTHS[rng.below(WIDTHS.len())];
@@ -234,17 +238,22 @@ fn check(name: &str, src: &str, seed: u64, edits: usize) {
         assert!(chant.engraving() == &*eng, "{}", what());
         let cached = chant.layout_with(width, &opts);
         let fresh = eng.layout_with(width, &opts);
-        let svg = SvgOptions::default();
-        assert_eq!(cached.svg_with(&svg), fresh.svg_with(&svg), "{}", what());
-        assert_eq!(cached.svg_parts_with(&svg), fresh.svg_parts_with(&svg), "{}", what());
-        // An editor's lines, mostly without ids; now and then with them.
-        let parts = SvgOptions::default().with_ids(rng.below(8) == 0);
-        let cached_parts = match &shown {
-            Some(shown) => cached.svg_parts_reusing(shown, &parts),
-            None => cached.svg_parts_with(&parts),
-        };
-        assert_eq!(drawn(&cached_parts), drawn(&fresh.svg_parts_with(&parts)), "{}", what());
-        shown = Some(cached_parts);
+        #[cfg(not(feature = "svg"))]
+        assert_eq!(cached.display(), fresh.display(), "{}", what());
+        #[cfg(feature = "svg")]
+        {
+            let svg = SvgOptions::default();
+            assert_eq!(cached.svg_with(&svg), fresh.svg_with(&svg), "{}", what());
+            assert_eq!(cached.svg_parts_with(&svg), fresh.svg_parts_with(&svg), "{}", what());
+            // An editor's lines, mostly without ids; now and then with them.
+            let parts = SvgOptions::default().with_ids(rng.below(8) == 0);
+            let cached_parts = match &shown {
+                Some(shown) => cached.svg_parts_reusing(shown, &parts),
+                None => cached.svg_parts_with(&parts),
+            };
+            assert_eq!(drawn(&cached_parts), drawn(&fresh.svg_parts_with(&parts)), "{}", what());
+            shown = Some(cached_parts);
+        }
         assert_eq!(cached.timeline(), fresh.timeline(), "{}", what());
         assert_eq!(cached.source_map(), fresh.source_map(), "{}", what());
         assert_eq!(cached.utf16(), Some(&Utf16Index::new(&src)), "{}", what());
@@ -347,6 +356,7 @@ fn edits_whose_effects_reach_past_them() {
             let style = StyleOptions::default().with_initial(initial);
             let (before, after) = (format!("{header}{before}{tail}"), format!("{header}{after}{tail}"));
             let mut chant = chant(&style);
+            #[cfg(feature = "svg")]
             let mut shown: Option<SvgParts> = None;
             for src in [&before, &after, &before] {
                 let parsed = parse(src);
@@ -355,22 +365,27 @@ fn edits_whose_effects_reach_past_them() {
                 assert!(chant.score() == &parsed.score, "{initial:?}: {before:?} to {src:?}");
                 assert!(chant.engraving() == &*fresh, "{initial:?}: {before:?} to {src:?}");
                 let opts = LayoutOptions::default();
-                let svg = SvgOptions::default();
                 for width in [900.0, 150.0] {
                     let cached = chant.layout_with(width, &opts);
                     let fresh = fresh.layout_with(width, &opts);
-                    assert_eq!(cached.svg_with(&svg), fresh.svg_with(&svg), "{initial:?}: {before:?} to {src:?}");
-                    let parts = svg.clone().with_ids(false);
-                    let cached = match &shown {
-                        Some(shown) => cached.svg_parts_reusing(shown, &parts),
-                        None => cached.svg_parts_with(&parts),
-                    };
-                    assert_eq!(
-                        drawn(&cached),
-                        drawn(&fresh.svg_parts_with(&parts)),
-                        "{initial:?}: {before:?} to {src:?}"
-                    );
-                    shown = Some(cached);
+                    #[cfg(not(feature = "svg"))]
+                    assert_eq!(cached.display(), fresh.display(), "{initial:?}: {before:?} to {src:?}");
+                    #[cfg(feature = "svg")]
+                    {
+                        let svg = SvgOptions::default();
+                        assert_eq!(cached.svg_with(&svg), fresh.svg_with(&svg), "{initial:?}: {before:?} to {src:?}");
+                        let parts = svg.clone().with_ids(false);
+                        let cached = match &shown {
+                            Some(shown) => cached.svg_parts_reusing(shown, &parts),
+                            None => cached.svg_parts_with(&parts),
+                        };
+                        assert_eq!(
+                            drawn(&cached),
+                            drawn(&fresh.svg_parts_with(&parts)),
+                            "{initial:?}: {before:?} to {src:?}"
+                        );
+                        shown = Some(cached);
+                    }
                 }
             }
         }

@@ -259,6 +259,22 @@ impl Default for StyleOptions {
 }
 
 impl StyleOptions {
+    pub(crate) fn sanitized_initial_scale(&self) -> f32 {
+        if self.initial_scale.is_finite() {
+            self.initial_scale.clamp(0.25, 1.0)
+        } else {
+            1.0
+        }
+    }
+
+    pub(crate) fn sanitized_initial_margin(&self) -> f32 {
+        if self.initial_margin.is_finite() && self.initial_margin >= 0.0 {
+            self.initial_margin
+        } else {
+            crate::layout::INITIAL_BEFORE
+        }
+    }
+
     /// The lyric drop as laid out: the default for a negative or non-finite one.
     pub(crate) fn sanitized_lyric_drop(&self) -> f32 {
         if self.lyric_drop.is_finite() && self.lyric_drop >= 0.0 {
@@ -693,7 +709,7 @@ const FINALIS_SEP: f32 = 0.76 + STEM;
 const DOTTED_BAR_DASH: f32 = 0.6;
 
 fn bar_pieces(kind: BarKind, high: bool, left: f32) -> (Vec<Piece>, f32) {
-    let shift = if high { -2 } else { 0 };
+    let shift = if high { 2 } else { 0 };
     let bar = |top: StaffPosition, bottom: StaffPosition| rect(left, top + shift, bottom + shift, Ink::Bar);
     match kind {
         BarKind::Virgula => {
@@ -993,10 +1009,10 @@ impl Engraver<'_> {
 
     fn reset_alterations(&mut self, word: bool, bar: bool) {
         let clear = match self.style.alterations {
-            AlterationScope::Line | AlterationScope::Note => false,
+            AlterationScope::Line => false,
             AlterationScope::Word => word,
             AlterationScope::Bar => bar,
-            AlterationScope::WordOrBar => word || bar,
+            AlterationScope::WordOrBar | AlterationScope::Note => word || bar,
         };
         if clear {
             self.alteration.clear();
@@ -1086,11 +1102,7 @@ impl Score {
             } else {
                 STAFF_HEIGHT + line_pitch * (lines - 1) as f32
             };
-            let scale = if style.initial_scale.is_finite() {
-                style.initial_scale.clamp(0.25, 1.0)
-            } else {
-                1.0
-            };
+            let scale = style.sanitized_initial_scale();
             let initial_size = cap / CAP_HEIGHT * scale;
             let annotation_size = size * ANNOTATION_RATIO;
             let annotations = if style.annotation {
@@ -1122,11 +1134,7 @@ impl Score {
                 annotation_size,
                 annotation_ascent: ascent * annotation_size,
                 scale,
-                before: if style.initial_margin >= 0.0 && style.initial_margin.is_finite() {
-                    style.initial_margin
-                } else {
-                    crate::layout::INITIAL_BEFORE
-                },
+                before: style.sanitized_initial_margin(),
             });
             first_lyric = Some((si, rest));
         }
@@ -1269,11 +1277,7 @@ impl Pass<'_> {
             match f {
                 Figure::Note(n) => {
                     let id = self.e.notes.len() as u32;
-                    let alteration = if self.e.style.alterations == AlterationScope::Note {
-                        0
-                    } else {
-                        self.e.alteration_of(n.position, &self.e.clef.clone())
-                    };
+                    let alteration = self.e.alteration_of(n.position, &self.e.clef);
                     self.e.notes.push(NoteInfo {
                         syllable: si,
                         position: n.position,
@@ -1287,7 +1291,7 @@ impl Pass<'_> {
                         vowel: None,
                     });
                     if self.e.style.alterations == AlterationScope::Note {
-                        self.e.alteration.clear();
+                        self.e.alteration.retain(|(p, _)| *p != n.position);
                     }
                     run.notes.push(n.clone());
                     run.ids.push(id);
@@ -1338,7 +1342,7 @@ impl Pass<'_> {
                         AlterationKind::Natural => 0,
                         AlterationKind::Sharp => 1,
                     };
-                    let in_force = self.e.alteration_of(a.position, &self.e.clef.clone());
+                    let in_force = self.e.alteration_of(a.position, &self.e.clef);
                     self.e.alteration.push((a.position, delta));
                     if a.soft && in_force == delta {
                         continue;
@@ -1699,6 +1703,89 @@ mod tests {
         let (pieces, _) = bar_pieces(kind, false, 0.0);
         let (top, bottom) = pieces[0].y_extent();
         (-top, -bottom)
+    }
+
+    #[test]
+    fn a_note_accidental_expires_but_the_key_flat_remains() {
+        let style = StyleOptions::default().with_alterations(AlterationScope::Note);
+        let shifts = |src| {
+            let eng = crate::parse(src).score.engrave(&crate::ApproxMeasure, &style);
+            eng.notes.iter().map(|n| n.alteration).collect::<Vec<_>>()
+        };
+        assert_eq!(shifts("(c4) a(ixii)"), [-1, 0]);
+        assert_eq!(shifts("(cb4) a(iiyii)"), [-1, 0, -1]);
+        // An accidental preceding a multi-note neume applies to its target pitch once, and an
+        // unused accidental does not leak across a bar or word boundary.
+        assert_eq!(shifts("(c4) a(ixhi)"), [0, -1]);
+        assert_eq!(shifts("(c4) a(ixhii)"), [0, -1, 0]);
+        assert_eq!(shifts("(c4) a(ix) (;) b(i)"), [0]);
+    }
+
+    #[test]
+    fn high_bars_rise_to_the_first_ledger() {
+        for bar in [",", "`", "^"] {
+            let top = |suffix: &str| ink(&format!("(c4) a(g) ({bar}{suffix})"), Ink::Bar)[0].1;
+            assert!((top("0") - (top("") - 2.0)).abs() < 1e-6, "{bar}");
+        }
+    }
+
+    #[test]
+    fn special_ligatures_center_like_their_written_vowels() {
+        let style = StyleOptions::default().with_initial(Initial::None);
+        for (text, centered, vowel) in [
+            ("c<sp>ae</sp>li", "c{æ}li", 'æ'),
+            ("qu<sp>ae</sp>", "qu{æ}", 'æ'),
+            ("c<sp>oe</sp>li", "c{œ}li", 'œ'),
+            ("c<sp>'ae</sp>li", "c{ǽ}li", 'ǽ'),
+            ("c<sp>'oe</sp>li", "c{œ́}li", 'œ'),
+            ("c<sp>AE</sp>li", "c{Æ}li", 'Æ'),
+            ("c<sp>OE</sp>li", "c{Œ}li", 'Œ'),
+            ("c<sp>'AE</sp>li", "c{Ǽ}li", 'Ǽ'),
+            ("c<sp>'OE</sp>li", "c{Œ́}li", 'Œ'),
+        ] {
+            let engrave = |s: &str| crate::parse(&format!("(c4) {s}(g)")).score.engrave(&crate::ApproxMeasure, &style);
+            let eng = engrave(text);
+            assert_eq!(eng.notes[0].vowel, Some(vowel), "{text}");
+            assert_eq!(eng.segments[0].lyric, engrave(centered).segments[0].lyric, "{text}");
+        }
+    }
+
+    fn last_glyph(notes: &str) -> G {
+        let eng = crate::parse(&format!("(c4) a({notes})"))
+            .score
+            .engrave(&crate::ApproxMeasure, &StyleOptions::default());
+        eng.segments
+            .iter()
+            .flat_map(|s| &s.pieces)
+            .rev()
+            .find_map(|p| match p.mark {
+                Mark::Glyph { glyph, .. } if p.role == Ink::Note => Some(glyph),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn torculus_resupinus_takes_its_liquescence_from_the_fourth_note() {
+        assert_eq!(last_glyph("ghgh>"), G::PunctumQuadratumDesLiquescent);
+        assert_eq!(last_glyph("ghg>h"), G::PodatusUpper);
+    }
+
+    #[test]
+    fn compounds_keep_distinct_noteheads() {
+        assert_eq!(last_glyph("fgH"), G::PunctumInclinatum);
+        assert_eq!(last_glyph("fgeo"), G::OriscusDes);
+        for notes in ["fgr", "gfr", "fger", "fghr", "fgfgr"] {
+            assert_eq!(last_glyph(notes), G::PunctumCavum, "{notes}");
+        }
+    }
+
+    #[test]
+    fn markings_clear_the_second_ledger_like_the_first() {
+        for (mark, role) in [("'0", Ink::Ictus), ("_0", Ink::Episema)] {
+            let top = |pitch: char| ink(&format!("(c4) a({pitch}{mark})"), role)[0].1;
+            assert!((top('p') - (top('m') - 2.0)).abs() < 1e-6, "{mark}");
+        }
     }
 
     #[test]

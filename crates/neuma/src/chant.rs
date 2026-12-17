@@ -150,12 +150,15 @@ impl ChantOptions {
         }
     }
 
-    /// The style with its lyric size made usable.
+    /// The style with dimensions as used in engraving and layout.
     fn sanitized_style(&self) -> StyleOptions {
         let mut style = self.style.clone();
         if !(style.lyric_size.is_finite() && style.lyric_size > 0.0) {
             style.lyric_size = StyleOptions::default().lyric_size;
         }
+        style.initial_scale = style.sanitized_initial_scale();
+        style.initial_margin = style.sanitized_initial_margin();
+        style.lyric_drop = style.sanitized_lyric_drop();
         style
     }
 
@@ -208,10 +211,13 @@ impl fmt::Debug for ChantOptions {
 /// the crate docs).
 ///
 /// ```
-/// use neuma::{Chant, SvgOptions};
+/// use neuma::Chant;
+/// # #[cfg(feature = "svg")]
+/// use neuma::SvgOptions;
 ///
 /// let mut chant = Chant::new("(c4) Ky(f)ri(gh)e(g) (::)");
 /// let layout = chant.layout(600.0);
+/// # #[cfg(feature = "svg")]
 /// let svg = layout.svg();
 /// // A click on the first note finds it and its source.
 /// let (x, y) = { let e = &layout.source_map().notes[0]; (e.x + 1.0, e.y + 1.0) };
@@ -220,8 +226,10 @@ impl fmt::Debug for ChantOptions {
 /// // An edit engraves and lays out again only around what changed; the old layout lives on.
 /// chant.update("(c4) Ky(f)ri(gh)e(gf) (::)");
 /// let after = chant.layout(600.0);
+/// # #[cfg(feature = "svg")] {
 /// let parts = after.svg_parts_reusing(&layout.svg_parts(), &SvgOptions::default());
 /// assert_eq!(parts.lines.len(), 1);
+/// # }
 /// assert_eq!(after.elements_at_utf16(18).len(), 2); // a caret in a text field: the note and its syllable
 /// assert_eq!(layout.note_at(x, y), Some(0));
 /// ```
@@ -832,7 +840,14 @@ mod tests {
         let src = "(c4) Al(f)le(gf)lú(gh)ia.(g.) (::)";
         let mut chant = Chant::new(src);
         let small = chant.layout(600.0);
-        assert!(!chant.set_options(ChantOptions::default().with_lyric_size(f32::NAN)));
+        for options in [
+            ChantOptions::default().with_lyric_size(f32::NAN),
+            ChantOptions::default().with_initial_scale(f32::NAN),
+            ChantOptions::default().with_initial_margin(f32::NAN),
+            ChantOptions::default().with_lyric_drop(f32::NAN),
+        ] {
+            assert!(!chant.set_options(options));
+        }
         assert!(std::ptr::eq(chant.layout(600.0).source_map(), small.source_map()));
         chant.set_options(ChantOptions::default().with_lyric_size(4.0));
         let style = StyleOptions::default().with_lyric_size(4.0);

@@ -22,9 +22,12 @@
 //!
 //! // Lay out at any width: cheap enough for every resize. A layout is an owned value.
 //! let layout = chant.layout(720.0);
+//! # #[cfg(feature = "svg")]
 //! let svg = layout.svg(); // lyrics set in EB Garamond
 //! let timeline = layout.timeline(); // where and when each note is
-//! assert!(svg.starts_with("<svg") && timeline.notes.len() == 17);
+//! # #[cfg(feature = "svg")]
+//! assert!(svg.starts_with("<svg"));
+//! assert_eq!(timeline.notes.len(), 17);
 //! let first = &timeline.notes[0];
 //! assert_eq!(layout.note_at(first.cx, first.cy), Some(first.id)); // hit tests, per layout
 //! ```

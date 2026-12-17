@@ -145,8 +145,9 @@ pub(super) fn parse(text: &str, map: &TextMap, state: &mut LyricState, sink: &mu
                                 if matches!(inner, "V/" | "R/" | "A/" | "*" | "+") {
                                     st.rubric = true;
                                 }
+                                let vowel = s.starts_with(['æ', 'œ', 'ǽ', 'Æ', 'Œ', 'Ǽ']);
                                 for ch in s.chars() {
-                                    out.push(ch, st, true);
+                                    out.push(ch, st, !vowel || state.elision > 0);
                                 }
                             }
                             None => sink.warn(
@@ -342,6 +343,10 @@ fn special(inner: &str) -> Option<&'static str> {
         "*" => "*",
         "+" => "†",
         "-" => "-",
+        "AE" => "Æ",
+        "OE" => "Œ",
+        "'AE" | "'Æ" => "Ǽ",
+        "'OE" | "'Œ" => "Œ\u{0301}",
         "ae" => "æ",
         "oe" => "œ",
         "'ae" | "'æ" => "ǽ",

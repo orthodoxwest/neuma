@@ -59,55 +59,54 @@ note Stropha 25.24 127.73 n22
 note Stropha 34.10 127.73 n23
 note Stropha 41.46 127.73 n24
 Lyric 8.69 183.53 14.70 s11 "dis"
-note Stropha 58.72 139.73 n25
-Lyric 45.60 183.53 14.70 s12 "tro"
-note Stropha 80.20 139.73 n26
-note Stropha 87.56 139.73 n27
-Lyric 62.41 183.53 14.70 s13 "phe"
-note Stropha 106.80 139.73 n28
-note Stropha 114.16 139.73 n29
-note Stropha 121.52 139.73 n30
-Lyric 95.52 183.53 14.70 s14 "tri"
-note PunctumQuadratum 138.90 127.73 n31
-stem rect 141.13 127.73 0.77 16.20 n31
-note PunctumQuadratum 147.13 127.73 n32
-stem rect 149.36 127.73 0.77 16.20 n32
-Lyric 130.66 183.53 14.70 s15 "vir"
-note PunctumQuadratum 164.53 127.73 n33
-stem rect 166.76 127.73 0.77 16.20 n33
-note PunctumQuadratum 172.76 127.73 n34
-stem rect 175.00 127.73 0.77 16.20 n34
-note PunctumQuadratum 181.00 127.73 n35
-stem rect 183.23 127.73 0.77 16.20 n35
-Lyric 155.20 183.53 14.70 s16 "ga"
-note PunctumQuadratum 200.38 139.73 n36
-note OriscusDes 206.38 133.73 n37
-Lyric 183.17 183.53 14.70 s17 "stra"
-note OriscusDes 223.78 133.73 n38
-Lyric 216.23 183.53 14.70 s18 "ta"
-note PunctumCavum 243.95 139.73 n39
-Lyric 235.14 183.53 14.70 s19 "ca"
-note PodatusLower 262.49 139.73 n40
-stem rect 264.72 127.73 0.77 12.00 n41
-note PodatusUpper 265.49 127.73 n41
-Lyric 252.18 183.53 14.70 s20 "vum"
-bar rect 275.21 109.73 0.77 12.00
-note PunctumQuadratum 295.86 127.73 n42
-stem rect 298.09 127.73 0.77 16.20 n42
-Lyric 287.62 183.53 14.70 s22 "vir"
-note PunctumQuadratum 311.89 133.73 n43
-stem rect 308.89 133.73 0.77 10.80 n43
-Lyric 302.57 183.53 14.70 s23 "ga"
+note Stropha 58.55 139.73 n25
+Lyric 45.44 183.53 14.70 s12 "tro"
+note Stropha 80.03 139.73 n26
+note Stropha 87.39 139.73 n27
+Lyric 62.24 183.53 14.70 s13 "phe"
+note Stropha 106.47 139.73 n28
+note Stropha 113.83 139.73 n29
+note Stropha 121.18 139.73 n30
+Lyric 95.19 183.53 14.70 s14 "tri"
+note PunctumQuadratum 138.40 127.73 n31
+stem rect 140.63 127.73 0.77 16.20 n31
+note PunctumQuadratum 146.63 127.73 n32
+stem rect 148.86 127.73 0.77 16.20 n32
+Lyric 130.16 183.53 14.70 s15 "vir"
+note PunctumQuadratum 163.86 127.73 n33
+stem rect 166.09 127.73 0.77 16.20 n33
+note PunctumQuadratum 172.09 127.73 n34
+stem rect 174.33 127.73 0.77 16.20 n34
+note PunctumQuadratum 180.33 127.73 n35
+stem rect 182.56 127.73 0.77 16.20 n35
+Lyric 154.53 183.53 14.70 s16 "ga"
+note PunctumQuadratum 199.54 139.73 n36
+note OriscusDes 205.54 133.73 n37
+Lyric 182.33 183.53 14.70 s17 "stra"
+note OriscusDes 222.77 133.73 n38
+Lyric 215.22 183.53 14.70 s18 "ta"
+note PunctumCavum 242.78 139.73 n39
+Lyric 233.97 183.53 14.70 s19 "ca"
+note PunctumQuadratum 261.15 139.73 n40
+note PunctumCavum 270.15 127.73 n41
+Lyric 250.84 183.53 14.70 s20 "vum"
+bar rect 282.70 109.73 0.77 12.00
+note PunctumQuadratum 296.02 127.73 n42
+stem rect 298.26 127.73 0.77 16.20 n42
+Lyric 287.79 183.53 14.70 s22 "vir"
+note PunctumQuadratum 312.06 133.73 n43
+stem rect 309.06 133.73 0.77 10.80 n43
+Lyric 302.74 183.53 14.70 s23 "ga"
 note PunctumQuadratum 331.28 103.73 n44
 note PunctumQuadratum 337.28 97.73 n45
 note PunctumQuadratum 343.28 103.73 n46
 ledger rect 322.58 103.43 29.40 0.60 n44
 Lyric 324.88 183.53 14.70 s24 "led"
 Hyphen 24.48 183.53 14.70 "-"
-Hyphen 108.65 183.53 14.70 "-"
-Hyphen 145.61 183.53 14.70 "-"
-Hyphen 203.31 183.53 14.70 "-"
-Hyphen 246.77 183.53 14.70 "-"
+Hyphen 108.32 183.53 14.70 "-"
+Hyphen 145.11 183.53 14.70 "-"
+Hyphen 202.47 183.53 14.70 "-"
+Hyphen 245.60 183.53 14.70 "-"
 Hyphen 341.43 183.53 14.70 "-"
 custos CustosDescShort 357.38 109.73
 staff rect 0.00 223.96 360.00 0.60
@@ -172,87 +171,86 @@ staff rect 68.31 66.05 651.69 0.60
 clef DoClef 68.31 30.35
 note OriscusAsc 86.31 54.35 n0
 Hyphen 84.30 98.15 14.70 "-"
-note OriscusDes 104.11 48.35 n1
-Lyric 97.40 98.15 14.70 s2 "ris"
-note PunctumQuadratum 120.52 54.35 n2
-note OriscusDes 126.52 48.35 n3
-Lyric 110.66 98.15 14.70 s3 "cus"
-note Quilisma 155.20 60.35 n4
-note PodatusLowerShort 161.20 54.35 n5
-note PodatusUpperShort 164.20 48.35 n6
-Lyric 137.98 98.15 14.70 s4 "qui"
-note Quilisma 179.00 54.35 n7
-note PodatusLowerShort 185.00 48.35 n8
-note PodatusUpperShort 188.00 42.35 n9
-Lyric 173.67 98.15 14.70 s5 "lis"
-note Quilisma 205.72 48.35 n10
-note PodatusLowerShort 211.72 42.35 n11
-note PodatusUpperShort 214.72 36.35 n12
-Lyric 191.36 98.15 14.70 s6 "ma"
-note PunctumQuadratum 235.85 54.35 n13
-note OriscusAsc 241.85 48.35 n14
-note PunctumQuadratum 247.85 42.35 n15
-stem rect 250.08 42.35 0.77 16.20 n15
-Lyric 217.49 98.15 14.70 s7 "quas"
-note OriscusAsc 265.65 60.35 n16
-stem rect 267.88 42.35 0.77 18.00 n17
-note PunctumQuadratum 270.88 42.35 n17
-stem rect 273.11 42.35 0.77 20.83
-Lyric 257.03 98.15 14.70 s8 "sus"
-note Stropha 300.97 42.35 n18
-Lyric 283.11 98.15 14.70 s9 "stro"
-note Stropha 322.52 42.35 n19
-note Stropha 329.88 42.35 n20
-Lyric 304.66 98.15 14.70 s10 "pha"
-note Stropha 349.52 42.35 n21
-note Stropha 356.88 42.35 n22
-note Stropha 365.74 42.35 n23
-note Stropha 373.10 42.35 n24
-Lyric 340.33 98.15 14.70 s11 "dis"
-note Stropha 390.76 54.35 n25
-Lyric 377.64 98.15 14.70 s12 "tro"
-note Stropha 412.24 54.35 n26
-note Stropha 419.60 54.35 n27
-Lyric 394.44 98.15 14.70 s13 "phe"
-note Stropha 439.24 54.35 n28
-note Stropha 446.60 54.35 n29
-note Stropha 453.96 54.35 n30
-Lyric 427.96 98.15 14.70 s14 "tri"
-note PunctumQuadratum 471.74 42.35 n31
-stem rect 473.97 42.35 0.77 16.20 n31
-note PunctumQuadratum 479.97 42.35 n32
-stem rect 482.20 42.35 0.77 16.20 n32
-Lyric 463.50 98.15 14.70 s15 "vir"
-note PunctumQuadratum 497.77 42.35 n33
-stem rect 500.00 42.35 0.77 16.20 n33
-note PunctumQuadratum 506.00 42.35 n34
-stem rect 508.23 42.35 0.77 16.20 n34
-note PunctumQuadratum 514.23 42.35 n35
-stem rect 516.47 42.35 0.77 16.20 n35
-Lyric 488.44 98.15 14.70 s16 "ga"
-note PunctumQuadratum 534.02 54.35 n36
-note OriscusDes 540.02 48.35 n37
-Lyric 516.81 98.15 14.70 s17 "stra"
-note OriscusDes 557.82 48.35 n38
-Lyric 550.27 98.15 14.70 s18 "ta"
-note PunctumCavum 578.39 54.35 n39
-Lyric 569.59 98.15 14.70 s19 "ca"
-note PodatusLower 597.33 54.35 n40
-stem rect 599.57 42.35 0.77 12.00 n41
-note PodatusUpper 600.33 42.35 n41
-Lyric 587.02 98.15 14.70 s20 "vum"
-bar rect 610.45 24.35 0.77 12.00
-note PunctumQuadratum 631.50 42.35 n42
-stem rect 633.73 42.35 0.77 16.20 n42
-Lyric 623.26 98.15 14.70 s22 "vir"
-note PunctumQuadratum 647.54 48.35 n43
-stem rect 644.54 48.35 0.77 10.80 n43
-Lyric 638.21 98.15 14.70 s23 "ga"
-note PunctumQuadratum 667.32 18.35 n44
-note PunctumQuadratum 673.32 12.35 n45
-note PunctumQuadratum 679.32 18.35 n46
-ledger rect 658.62 18.05 29.40 0.60 n44
-Lyric 660.92 98.15 14.70 s24 "led"
+note OriscusDes 104.02 48.35 n1
+Lyric 97.31 98.15 14.70 s2 "ris"
+note PunctumQuadratum 120.43 54.35 n2
+note OriscusDes 126.43 48.35 n3
+Lyric 110.57 98.15 14.70 s3 "cus"
+note Quilisma 155.01 60.35 n4
+note PodatusLowerShort 161.01 54.35 n5
+note PodatusUpperShort 164.01 48.35 n6
+Lyric 137.79 98.15 14.70 s4 "qui"
+note Quilisma 178.72 54.35 n7
+note PodatusLowerShort 184.72 48.35 n8
+note PodatusUpperShort 187.72 42.35 n9
+Lyric 173.39 98.15 14.70 s5 "lis"
+note Quilisma 205.36 48.35 n10
+note PodatusLowerShort 211.36 42.35 n11
+note PodatusUpperShort 214.36 36.35 n12
+Lyric 190.99 98.15 14.70 s6 "ma"
+note PunctumQuadratum 235.39 54.35 n13
+note OriscusAsc 241.39 48.35 n14
+note PunctumQuadratum 247.39 42.35 n15
+stem rect 249.62 42.35 0.77 16.20 n15
+Lyric 217.03 98.15 14.70 s7 "quas"
+note OriscusAsc 265.09 60.35 n16
+stem rect 267.33 42.35 0.77 18.00 n17
+note PunctumQuadratum 270.33 42.35 n17
+stem rect 272.56 42.35 0.77 20.83
+Lyric 256.47 98.15 14.70 s8 "sus"
+note Stropha 300.32 42.35 n18
+Lyric 282.46 98.15 14.70 s9 "stro"
+note Stropha 321.87 42.35 n19
+note Stropha 329.23 42.35 n20
+Lyric 304.01 98.15 14.70 s10 "pha"
+note Stropha 348.78 42.35 n21
+note Stropha 356.14 42.35 n22
+note Stropha 365.00 42.35 n23
+note Stropha 372.36 42.35 n24
+Lyric 339.59 98.15 14.70 s11 "dis"
+note Stropha 389.93 54.35 n25
+Lyric 376.81 98.15 14.70 s12 "tro"
+note Stropha 411.41 54.35 n26
+note Stropha 418.77 54.35 n27
+Lyric 393.61 98.15 14.70 s13 "phe"
+note Stropha 438.32 54.35 n28
+note Stropha 445.68 54.35 n29
+note Stropha 453.04 54.35 n30
+Lyric 427.04 98.15 14.70 s14 "tri"
+note PunctumQuadratum 470.72 42.35 n31
+stem rect 472.96 42.35 0.77 16.20 n31
+note PunctumQuadratum 478.96 42.35 n32
+stem rect 481.19 42.35 0.77 16.20 n32
+Lyric 462.49 98.15 14.70 s15 "vir"
+note PunctumQuadratum 496.67 42.35 n33
+stem rect 498.90 42.35 0.77 16.20 n33
+note PunctumQuadratum 504.90 42.35 n34
+stem rect 507.13 42.35 0.77 16.20 n34
+note PunctumQuadratum 513.13 42.35 n35
+stem rect 515.36 42.35 0.77 16.20 n35
+Lyric 487.34 98.15 14.70 s16 "ga"
+note PunctumQuadratum 532.82 54.35 n36
+note OriscusDes 538.82 48.35 n37
+Lyric 515.61 98.15 14.70 s17 "stra"
+note OriscusDes 556.53 48.35 n38
+Lyric 548.98 98.15 14.70 s18 "ta"
+note PunctumCavum 577.01 54.35 n39
+Lyric 568.20 98.15 14.70 s19 "ca"
+note PunctumQuadratum 595.86 54.35 n40
+note PunctumCavum 604.86 42.35 n41
+Lyric 585.55 98.15 14.70 s20 "vum"
+bar rect 617.89 24.35 0.77 12.00
+note PunctumQuadratum 631.68 42.35 n42
+stem rect 633.92 42.35 0.77 16.20 n42
+Lyric 623.44 98.15 14.70 s22 "vir"
+note PunctumQuadratum 647.72 48.35 n43
+stem rect 644.72 48.35 0.77 10.80 n43
+Lyric 638.39 98.15 14.70 s23 "ga"
+note PunctumQuadratum 667.41 18.35 n44
+note PunctumQuadratum 673.41 12.35 n45
+note PunctumQuadratum 679.41 18.35 n46
+ledger rect 658.71 18.05 29.40 0.60 n44
+Lyric 661.02 98.15 14.70 s24 "led"
 note PunctumQuadratum 697.12 24.35 n47
 note PodatusLower 703.12 18.35 n48
 stem rect 705.35 6.35 0.77 12.00 n49
@@ -260,15 +258,15 @@ note PodatusUpper 706.12 6.35 n49
 ledger rect 694.42 18.05 17.40 0.60 n48
 ledger rect 694.93 6.05 16.88 0.60 n49
 Lyric 687.86 98.15 14.70 s25 "ger"
-Hyphen 157.00 98.15 14.70 "-"
-Hyphen 185.55 98.15 14.70 "-"
-Hyphen 243.53 98.15 14.70 "-"
-Hyphen 356.12 98.15 14.70 "-"
-Hyphen 441.09 98.15 14.70 "-"
-Hyphen 478.45 98.15 14.70 "-"
-Hyphen 536.95 98.15 14.70 "-"
-Hyphen 581.21 98.15 14.70 "-"
-Hyphen 677.48 98.15 14.70 "-"
+Hyphen 156.81 98.15 14.70 "-"
+Hyphen 185.27 98.15 14.70 "-"
+Hyphen 243.07 98.15 14.70 "-"
+Hyphen 355.38 98.15 14.70 "-"
+Hyphen 440.17 98.15 14.70 "-"
+Hyphen 477.44 98.15 14.70 "-"
+Hyphen 535.75 98.15 14.70 "-"
+Hyphen 579.83 98.15 14.70 "-"
+Hyphen 677.57 98.15 14.70 "-"
 custos CustosLong 717.22 78.35
 staff rect 0.00 121.12 720.00 0.60
 staff rect 0.00 133.12 720.00 0.60

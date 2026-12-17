@@ -350,10 +350,25 @@ impl TextMeasure for MetricsTable {
 mod tests {
     use super::*;
 
+    #[cfg(not(any(feature = "font-google", feature = "font-garamond12")))]
+    #[test]
+    fn chant_without_fonts_uses_approximate_metrics() {
+        let src = "(c4) Ky(e)ri(f)e(g)";
+        let expected = crate::parse(src)
+            .score
+            .engrave(&crate::ApproxMeasure, &crate::StyleOptions::default());
+        assert_eq!(crate::Chant::new(src).engraving(), &*expected);
+    }
+
     #[test]
     fn prefix_advances_are_the_prefixes_advances() {
         let texts = ["", "AVa", "Dóminus", "fflux, Tè\u{301}", "\u{1d11e}ǽ ΚύριΕ"];
-        let measures: [&dyn TextMeasure; 3] = [crate::LyricFont::Google.metrics(), &MetricsTable::default(), &crate::ApproxMeasure];
+        let measures: &[&dyn TextMeasure] = &[
+            #[cfg(feature = "font-google")]
+            crate::LyricFont::Google.metrics(),
+            &MetricsTable::default(),
+            &crate::ApproxMeasure,
+        ];
         for m in measures {
             for t in texts {
                 let r = TextStyle::REGULAR;

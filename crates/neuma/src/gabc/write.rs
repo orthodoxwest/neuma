@@ -101,9 +101,11 @@ fn special_source(c: char) -> Option<&'static str> {
         '℣' => "V/",
         '℟' => "R/",
         '†' => "+",
-        'æ' => "ae",
-        'œ' => "oe",
-        'ǽ' => "'ae",
+        '-' => "-",
+        '\\' => "\\",
+        '&' => "&",
+        '#' => "#",
+        '_' => "_",
         _ => return None,
     })
 }
@@ -121,13 +123,12 @@ fn red_specials(text: &str) -> (bool, bool) {
 }
 
 /// Whether `text` is made only of characters that `<sp>` produces: a bare `A` counts only
-/// as part of `A\u{0338}`, and an acute only after `œ`.
+/// as part of `A\u{0338}`. Vowel ligatures are written as ordinary Unicode text.
 fn all_special(text: &str) -> bool {
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         let ok = match c {
             'A' => chars.next_if_eq(&'\u{0338}').is_some(),
-            'œ' => chars.next_if_eq(&'\u{0301}').is_some() || special_source(c).is_some(),
             '*' => true,
             _ => special_source(c).is_some(),
         };
@@ -141,7 +142,7 @@ fn all_special(text: &str) -> bool {
 fn write_lyric(out: &mut String, lyric: &Lyric, style: &mut TextStyle) {
     let mut index = 0;
     for run in &lyric.runs {
-        // Special characters were parsed as rubric consonant runs; write them back as `<sp>`.
+        // Non-vowel specials were parsed as consonant runs; write them back as `<sp>`.
         // `<sp>V/</sp>`, `R/`, `A/`, `*` and `+` are red without `<c>`, so an elided `*` that
         // isn't red is written as text, not as `<sp>*</sp>`.
         let mut run_style = run.style;
@@ -164,14 +165,8 @@ fn write_lyric(out: &mut String, lyric: &Lyric, style: &mut TextStyle) {
             }
             if is_special {
                 // Two characters from one `<sp>`: a centering brace closes after both.
-                let pair = match (c, chars.peek()) {
-                    ('A', Some('\u{0338}')) => Some("<sp>A/</sp>"),
-                    ('œ', Some('\u{0301}')) => Some("<sp>'oe</sp>"),
-                    _ => None,
-                };
-                if let Some(sp) = pair {
-                    chars.next();
-                    out.push_str(sp);
+                if c == 'A' && chars.next_if_eq(&'\u{0338}').is_some() {
+                    out.push_str("<sp>A/</sp>");
                     index += 2;
                     if lyric.center.as_ref().is_some_and(|r| r.end == index || r.end == index - 1) {
                         out.push('}');

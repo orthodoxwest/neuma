@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
+use crate::engrave::neume::STAFF_LINE;
 use crate::engrave::{
     Break, CAP_HEIGHT, Engraving, HYPHEN_TOP, InitialBox, Ink, LEDGER_GAP, Mark, Piece, STEM, Segment, SegmentInk, clef_pieces, clef_width,
     custos_piece,
@@ -638,19 +639,20 @@ fn advance(cur: &Cursor, seg: &Space, x: f32, shrink: f32) -> Cursor {
 }
 
 /// Whether the text under a bar leads into what follows it rather than closing what came
-/// before: a ℣ or ℟ before its verse or response, a verse number (`2.`), or a rubric before
+/// before: a ℣, ℟ or A̸ before its verse, response or antiphon, a verse number (`2.`), or a rubric before
 /// a chant (`Ps.`, `Ant.`, `T. P.`). A line may start with such a bar, as in the chant
 /// books, and one ending after it would leave the text behind. A `*` doesn't lead: it marks
 /// the end of an intonation or a psalm verse's mediant, and stays with what it ends, as
 /// GregorioTeX and the pointed psalters keep it.
 fn text_leads(seg: &Segment) -> bool {
     let Some(t) = &seg.lyric else { return false };
-    let text: String = t.runs.iter().map(|r| r.text.as_str()).collect();
-    let text = text.trim_start();
-    let numbered = text.trim_start_matches(|c: char| c.is_ascii_digit());
-    text.starts_with(['℣', '℟'])
-        || numbered.len() < text.len() && numbered.starts_with('.')
-        || ["Ps.", "Ant.", "T. P.", "T.P."].iter().any(|r| text.starts_with(r))
+    let mut text = t.runs.iter().flat_map(|r| r.text.chars()).skip_while(|c| c.is_whitespace());
+    if text.clone().next().is_some_and(|c| c.is_ascii_digit()) {
+        return text.find(|c| !c.is_ascii_digit()) == Some('.');
+    }
+    ["℣", "℟", "A\u{0338}", "Ps.", "Ant.", "T. P.", "T.P."]
+        .iter()
+        .any(|prefix| text.clone().take(prefix.chars().count()).eq(prefix.chars()))
 }
 
 struct Trial {
@@ -871,6 +873,7 @@ struct BreakKey {
     hyphen: u32,
     word_space: u32,
     every_hyphen: bool,
+    phrase_lines: bool,
     last_line: LastLine,
 }
 
@@ -1341,19 +1344,19 @@ impl Engraving {
         if ledgers.len() < 2 {
             return Vec::new();
         }
-        // (x, top, bottom): bars, clefs and custodes part ledger lines at any height, an
-        // accidental those it stands on.
-        let mut walls: Vec<(f32, f32, f32)> = Vec::new();
+        // Bars, clefs and custodes part ledger lines at any height. Accidentals and
+        // ictus only part the lines they touch, as in clear_ledgers.
+        let mut walls = Vec::new();
         for (seg, &x) in self.segments[first..=last].iter().zip(xs) {
             for p in &seg.pieces {
                 let every = match p.role {
                     Ink::Bar | Ink::Clef | Ink::Custos => true,
-                    Ink::Accidental => false,
+                    Ink::Accidental | Ink::Ictus => false,
                     _ => continue,
                 };
                 let [l, t, r, b] = p.ink_box();
                 let (t, b) = if every { (f32::MIN, f32::MAX) } else { (t, b) };
-                walls.push((x + (l + r) / 2.0, t, b));
+                walls.push((x + l, t, x + r, b));
             }
         }
         ledgers.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
@@ -1361,7 +1364,12 @@ impl Engraving {
             .windows(2)
             .filter(|w| {
                 let ((y, _, r), (y2, l, _)) = (w[0], w[1]);
-                y == y2 && l > r && l - r < LEDGER_GAP && !walls.iter().any(|&(x, t, b)| x > r && x < l && t < y + STEM && b > y)
+                y == y2
+                    && l > r
+                    && l - r < LEDGER_GAP
+                    && !walls
+                        .iter()
+                        .any(|&(left, t, right, b)| right > r && left < l && t < y + STAFF_LINE && b > y)
             })
             .map(|w| (w[0].0, w[0].2, w[1].1))
             .collect()
@@ -1567,6 +1575,7 @@ impl Engraving {
             u32::from(self.every_hyphen),
             f(self.word_space),
             f(self.lyric_size),
+            f(self.lyric_drop),
             self.lowest as u32,
         ]);
         match set.clef {
@@ -1960,6 +1969,7 @@ impl Engraving {
             hyphen: self.hyphen.to_bits(),
             word_space: self.word_space.to_bits(),
             every_hyphen: self.every_hyphen,
+            phrase_lines: self.phrase_lines,
             last_line: opts.last_line,
         };
         let mut table = cache.take(&key);
@@ -2480,7 +2490,17 @@ mod tests {
             let fits = eng.fits();
             (fits[0].cost(), fits[1].cost())
         };
-        for text in ["<sp>V/</sp>.", "<sp>R/</sp>.", "2.", "<i>Ps.</i>", "<i>T. P.</i>", "Ant."] {
+        for text in [
+            "<sp>V/</sp>.",
+            "<sp>R/</sp>.",
+            "<sp>A/</sp>.",
+            "2.",
+            "<b>12</b>3.",
+            "A<i>nt.</i>",
+            "<i>Ps.</i>",
+            "<i>T. P.</i>",
+            "Ant.",
+        ] {
             assert_eq!(cost(text), (WORD_END_DEMERITS, BAR_SIDE_DEMERITS), "{text}");
         }
         for text in ["", "*", "<v>\\greheightstar</v>", "<i>ij.</i>", "†", "bis"] {
@@ -2502,6 +2522,55 @@ mod tests {
         }
         assert!(starts > 0);
         assert_eq!(ends, [132, 134, 136, 138, 140]);
+    }
+
+    #[test]
+    fn phrase_lines_toggled_after_leading_monosyllables_match_a_fresh_chant() {
+        use crate::{Chant, ChantOptions};
+        let src = "(c4) O(g) sing(h) to(g) the(h) Lord(g) a(h) new(g) song(h) (;) sing(g) to(h) the(g) Lord(h) (::)";
+        for width in [100.0, 200.0, 300.0] {
+            let mut live = Chant::new(src);
+            let plain = live.layout(width).display();
+            let phrase = ChantOptions::default().with_phrase_lines(true);
+            live.set_options(phrase.clone());
+            let fresh = Chant::with_options(src, phrase);
+            assert_eq!(live.layout(width).display(), fresh.layout(width).display(), "width {width}");
+            live.set_options(ChantOptions::default());
+            assert_eq!(live.layout(width).display(), plain);
+        }
+    }
+
+    #[test]
+    fn cached_lines_recheck_clearance_when_only_lyric_drop_changes() {
+        let style = StyleOptions::default().with_initial(Initial::None);
+        let mut eng = parse("(c4) A(d)").score.engrave(&ApproxMeasure, &style);
+        let mut cache = LayoutCache::default();
+        let opts = LayoutOptions::default();
+        eng.layout_cached(400.0, &opts, &mut cache);
+        Arc::make_mut(&mut eng).lyric_drop = 0.0;
+        assert_eq!(eng.layout_cached(400.0, &opts, &mut cache).display(), eng.layout(400.0).display());
+    }
+
+    #[test]
+    fn ledger_bridges_stop_at_the_edges_of_ictus_and_accidentals() {
+        let mut eng = parse("(c4) a(l)").score.engrave(&ApproxMeasure, &StyleOptions::default());
+        let rect = |role, x, y, w| Piece {
+            mark: Mark::Rect { x, y, w, h: STAFF_LINE },
+            role,
+            note: None,
+            through: None,
+        };
+        // A quarter-space gap. The obstacle overlaps its left edge but its center is outside.
+        for role in [Ink::Ictus, Ink::Accidental] {
+            for (y, bridges) in [(-5.0, 0), (-5.0 + STAFF_LINE, 1)] {
+                Arc::make_mut(&mut eng).segments[0].body_mut().pieces = vec![
+                    rect(Ink::Ledger, 0.0, -5.0, 1.0),
+                    rect(Ink::Ledger, 1.25, -5.0, 1.0),
+                    rect(role, 0.8, y, 0.3),
+                ];
+                assert_eq!(eng.ledger_bridges(0, 0, &[0.0]).len(), bridges);
+            }
+        }
     }
 
     #[test]
