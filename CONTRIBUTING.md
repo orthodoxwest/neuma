@@ -60,8 +60,10 @@ workspace, outside the main one, because cargo-fuzz needs a nightly toolchain.
 
 | Target | What it checks |
 | --- | --- |
-| `parse` | The parser and `summarize` never panic, and diagnostics point inside the source. |
+| `parse` | The parser and `summarize` never panic, and diagnostic spans and fixes respect character boundaries. |
 | `layout` | Parse, engrave and lay out at two widths and scales taken from the input's last bytes (including 0, negative, infinite and NaN widths), then draw the display list, note map and SVG. |
+| `metrics` | Read and measure arbitrary metrics tables, then round-trip them. Seed with `../crates/neuma/fonts`. |
+| `tones` | Parse tone blocks and pointed text, point verses, set them and build a psalm display. |
 | `round_trip` | Writing a parsed score as GABC and parsing it again reaches a fixed point after one round, with no notes lost. |
 
 ```sh

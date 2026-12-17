@@ -115,7 +115,7 @@ const INITIAL_GAP: f32 = 1.39;
 /// hanging low over the first line's text lowers them a little in about a quarter of
 /// scores. Only a capital wider still breaks the lines again with a wider column.
 const INITIAL_SLACK: f32 = 0.8;
-/// Gap between the tail of a one-staff initial and the ink of the line under it.
+/// Gap between the tail of an initial and the ink of the line under it.
 const INITIAL_TAIL_GAP: f32 = 0.5;
 /// Gap before an end-of-line custos: GregorioTeX's `spacebeforeeolcustos` (0.23 cm).
 const CUSTOS_GAP: f32 = 1.6;
@@ -1229,7 +1229,8 @@ impl Engraving {
             && close.word_goes_on
             && let Some(r) = cur.lyric_right
         {
-            right = right.max(r + cur.lyric_tail + self.hyphen);
+            let gap = if self.every_hyphen { self.hyphen * HYPHEN_CLEAR } else { 0.0 };
+            right = right.max(r + cur.lyric_tail + gap + self.hyphen);
         }
         if let Some(w) = close.custos {
             right = right.max(ink_end + CUSTOS_GAP + w);
@@ -2089,7 +2090,7 @@ impl Engraving {
                 first.staff - HALF_STAFF - above - ANNOTATION_GAP
             },
         };
-        Some((placed, baseline + init.descent * size))
+        Some((placed, baseline + init.descent.max(init.depth_em) * size))
     }
 
     fn lay_out(self: &Arc<Self>, width: f32, opts: &LayoutOptions, column: Option<f32>, cache: &mut LayoutCache) -> Layout {
@@ -2226,12 +2227,11 @@ impl Engraving {
                 staff += shift;
                 baseline += shift;
             }
-            // Under a one-staff initial, which stands on the first line's lyric baseline, the
-            // second line's ink keeps clear of its tail (a Q's), its staff lines included.
-            if li == 1
-                && let Some(cap) = opening
+            // The first line past the initial's column must clear its tail, including
+            // when a capital spanning several staves has a correspondingly longer tail.
+            if li == indented
                 && let Some(init) = &self.initial
-                && let Some(line0) = lines.first()
+                && let Some((cap, _)) = self.place_initial(&lines, column, opening)
             {
                 let reach = init.before + column + INITIAL_GAP;
                 let clef_ink = clef.as_ref().map(|c| clef_pieces(c, 0.0).0).unwrap_or_default();
@@ -2244,8 +2244,8 @@ impl Engraving {
                     .chain(seg_ink)
                     .filter(|p| p.ink_box()[0] < reach)
                     .map(|p| p.ink_box()[1])
-                    .fold(if staffless { f32::INFINITY } else { -HALF_STAFF - STEM / 2.0 }, f32::min);
-                let tail = line0.baseline + init.depth_em * cap.size + INITIAL_TAIL_GAP;
+                    .fold(if staffless { TEXT_LINE_GAP } else { -HALF_STAFF - STEM / 2.0 }, f32::min);
+                let tail = cap.baseline + init.depth_em * cap.size + INITIAL_TAIL_GAP;
                 let shift = tail - (staff + under);
                 if shift > 0.0 {
                     top += shift;

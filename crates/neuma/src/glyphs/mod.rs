@@ -230,8 +230,12 @@ mod tests {
     }
 
     #[test]
-    fn punctum_is_one_staff_space_wide() {
-        assert_eq!(GlyphId::PunctumQuadratum.width(), 1.0);
-        assert_eq!(GlyphId::PunctumCavum.subpaths(), 2);
+    fn hollow_punctum_adds_a_contour_without_changing_the_advance() {
+        let solid = glyph_outline(GlyphId::PunctumQuadratum.id()).unwrap();
+        let hollow = glyph_outline(GlyphId::PunctumCavum.id()).unwrap();
+        let contours = |g: &GlyphOutline| g.commands().iter().filter(|c| **c == PathCommand::Close).count();
+        assert_eq!(solid.width, 1.0); // One staff space, the unit of the engraving.
+        assert_eq!(hollow.width, solid.width);
+        assert_eq!((contours(&solid), contours(&hollow)), (1, 2));
     }
 }

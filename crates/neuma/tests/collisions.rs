@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use neuma::glyphs::{GlyphId, UNITS_PER_SPACE};
-use neuma::{Ink, Item, LyricFont, StyleOptions, TextMeasure, TextRole, parse};
+use neuma::{Hyphens, Initial, Ink, Item, LyricFont, StyleOptions, TextMeasure, TextRole, parse};
 
 fn scores() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
@@ -39,6 +39,14 @@ fn scores() -> Vec<(String, String)> {
         "dotted neighbours".into(),
         "(c3) I(gxd!fgh)te,(h.ivHGh.kvIH'Ghih.) (,) mis(e')sa(e) est.(d.) (::) a(g.hv)b(h.iv)c(g.gv)d(h.hv)e(g.iv)f(h.jv)g(fv.ff)h(g.h)i(h.i) (::)".into(),
     ));
+    out.push((
+        "descenders over high notes".into(),
+        "(c4) A(g) gjpqy(g) (z) a(m) b(m) c(m) (::)".into(),
+    ));
+    out.push((
+        "tail over text".into(),
+        "(c4) Qui(g) (z) est(g) (z) hic(g) (z) rex(g) (::z) Amen()".into(),
+    ));
     out.sort();
     out
 }
@@ -54,160 +62,129 @@ fn top(c: char) -> f32 {
     }
 }
 
-#[test]
-fn notes_keep_off_the_lyrics_and_ink_stays_on_the_page() {
-    let metrics = LyricFont::Google.metrics();
-    for (name, src) in scores() {
-        let eng = parse(&src).score.engrave(metrics, &StyleOptions::default());
-        let phone = (33..=42).map(|spaces| spaces as f32 * neuma::LayoutOptions::default().scale);
-        for width in phone.chain([300.0, 500.0, 800.0, 1200.0]) {
-            let list = eng.layout(width).display();
-            let sp = list.staff_space;
-            let ctx = format!("{name} at {width}");
-            let mut ink: Vec<[f32; 4]> = Vec::new();
-            let mut letters: Vec<([f32; 4], char)> = Vec::new();
-            for item in &list.items {
-                match item {
-                    Item::Glyph { glyph, x, y, scale, .. } => {
-                        let (a, b, c, d) = GlyphId::from_id(*glyph).unwrap().ink();
-                        let k = scale * UNITS_PER_SPACE;
-                        ink.push([x + a * k, y + b * k, x + c * k, y + d * k]);
-                    }
-                    Item::Rect { x, y, w, h, role, .. } if *role != Ink::Staff => ink.push([*x, *y, x + w, y + h]),
-                    Item::Rect { .. } => {}
-                    Item::Text {
-                        x,
-                        baseline,
-                        size,
-                        runs,
-                        role,
-                        ..
-                    } => {
-                        let mut pen = *x;
-                        for r in runs {
-                            let mut prefix = String::new();
-                            for c in r.text.chars() {
-                                let left = pen + metrics.advance(&prefix, r.style) * size;
-                                prefix.push(c);
-                                let right = pen + metrics.advance(&prefix, r.style) * size;
-                                if !c.is_whitespace() && matches!(role, TextRole::Lyric | TextRole::Rubric | TextRole::Hyphen) {
-                                    letters.push(([left, baseline - top(c) * size, right, *baseline], c));
-                                }
-                                // Text stays on the page, descenders included.
-                                assert!(
-                                    left >= -0.1 * sp && right <= list.width + 0.1 * sp,
-                                    "{ctx}: {c:?} at {left}..{right}"
-                                );
-                                assert!(baseline + 0.3 * size <= list.height + 0.1 * sp, "{ctx}: {c:?} below the page");
-                            }
-                            pen += metrics.advance(&r.text, r.style) * size;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            for b in &ink {
-                let inside = b[0] >= -0.1 * sp && b[1] >= -0.1 * sp && b[2] <= list.width + 0.1 * sp && b[3] <= list.height + 0.1 * sp;
-                assert!(inside, "{ctx}: ink at {b:?} off a {} x {} page", list.width, list.height);
-            }
-            for (l, c) in &letters {
-                for b in &ink {
-                    let pen = (l[2].min(b[2]) - l[0].max(b[0])).min(l[3].min(b[3]) - l[1].max(b[1]));
-                    assert!(pen <= 0.05 * sp, "{ctx}: {c:?} at {l:?} under ink at {b:?}");
-                }
-            }
-        }
-    }
+type Bounds = [f32; 4];
+
+fn overlap(a: Bounds, b: Bounds) -> f32 {
+    (a[2].min(b[2]) - a[0].max(b[0])).min(a[3].min(b[3]) - a[1].max(b[1]))
 }
 
-#[test]
-fn the_initial_clears_the_staves_and_notes_below_it() {
-    // A drop cap's tail (a Q's, a J's) hangs below the first line's lyrics, over the second
-    // line: it must clear that line's staff lines as well as its notes.
-    let metrics = LyricFont::Google.metrics();
-    // How far a capital's ink reaches below its baseline, and past its advance on the right,
-    // in ems (EB Garamond's outlines, rounded up).
-    let reach = |c: char| match c {
+// EB Garamond's initial outlines, including how far a Q runs past its advance.
+fn initial_reach(c: char) -> (f32, f32) {
+    match c {
         'Q' => (0.25, 0.13),
         'J' => (0.21, 0.0),
         'g' | 'j' | 'p' | 'q' | 'y' => (0.3, 0.0),
         _ => (0.02, 0.0),
-    };
-    for (name, src) in scores() {
-        let eng = parse(&src).score.engrave(metrics, &StyleOptions::default());
-        let phone = (33..=42).map(|spaces| spaces as f32 * neuma::LayoutOptions::default().scale);
-        for width in phone.chain([300.0, 500.0, 800.0, 1200.0]) {
-            let list = eng.layout(width).display();
-            let sp = list.staff_space;
-            let Some(cap) = list.items.iter().find_map(|i| match i {
-                Item::Text {
-                    role: TextRole::Initial,
-                    x,
-                    baseline,
-                    size,
-                    runs,
-                    ..
-                } => {
-                    let c = runs[0].text.chars().next()?;
-                    let (depth, tail) = reach(c);
-                    let right = x + (metrics.advance(&runs[0].text, runs[0].style) + tail) * size;
-                    Some([*x, baseline - 0.65 * size, right, baseline + depth * size])
-                }
-                _ => None,
-            }) else {
-                continue;
-            };
-            for item in &list.items {
-                let b = match item {
-                    Item::Glyph { glyph, x, y, scale, .. } => {
-                        let (a, b, c, d) = GlyphId::from_id(*glyph).unwrap().ink();
-                        let k = scale * UNITS_PER_SPACE;
-                        [x + a * k, y + b * k, x + c * k, y + d * k]
+    }
+}
+
+fn check(list: &neuma::DisplayList, metrics: &impl TextMeasure, ctx: &str) {
+    let sp = list.staff_space;
+    let mut ink = Vec::new();
+    let mut letters = Vec::new();
+    let mut advances = Vec::new();
+    for (index, item) in list.items.iter().enumerate() {
+        match item {
+            Item::Glyph {
+                glyph, x, y, scale, role, ..
+            } => {
+                let (a, b, c, d) = GlyphId::from_id(*glyph).unwrap().ink();
+                let k = scale * UNITS_PER_SPACE;
+                ink.push((*role, [x + a * k, y + b * k, x + c * k, y + d * k]));
+            }
+            Item::Rect { x, y, w, h, role, .. } => ink.push((*role, [*x, *y, x + w, y + h])),
+            Item::Text {
+                x,
+                baseline,
+                size,
+                runs,
+                role,
+                ..
+            } => {
+                let mut pen = *x;
+                for r in runs {
+                    advances.clear();
+                    metrics.prefix_advances(&r.text, r.style, &mut advances);
+                    assert_eq!(advances.len(), r.text.chars().count());
+                    let start = pen;
+                    for (c, advance) in r.text.chars().zip(&advances) {
+                        let left = pen;
+                        pen = start + advance * size;
+                        let (height, depth, tail) = if *role == TextRole::Initial {
+                            let (depth, tail) = initial_reach(c);
+                            (0.65, depth, tail)
+                        } else {
+                            let depth = if "gjpqy".contains(c) { metrics.vertical(r.style).1 } else { 0.0 };
+                            (top(c), depth, 0.0)
+                        };
+                        let bounds = [left, baseline - height * size, pen + tail * size, baseline + depth * size];
+                        assert!(
+                            left >= -0.1 * sp && bounds[2] <= list.width + 0.1 * sp,
+                            "{ctx}: {c:?} at {bounds:?} outside width {}",
+                            list.width
+                        );
+                        assert!(
+                            bounds[1] >= -0.1 * sp && bounds[3] <= list.height + 0.1 * sp,
+                            "{ctx}: {c:?} at {bounds:?} outside height {}",
+                            list.height
+                        );
+                        if !c.is_whitespace() {
+                            letters.push((index, *role, c, bounds));
+                        }
                     }
-                    Item::Rect { x, y, w, h, .. } => [*x, *y, x + w, y + h],
-                    _ => continue,
-                };
-                let pen = (cap[2].min(b[2]) - cap[0].max(b[0])).min(cap[3].min(b[3]) - cap[1].max(b[1]));
-                assert!(pen <= 0.05 * sp, "{name} at {width}: the initial {cap:?} over ink at {b:?}");
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    for &(role, b) in &ink {
+        let inside = b[0] >= -0.1 * sp && b[1] >= -0.1 * sp && b[2] <= list.width + 0.1 * sp && b[3] <= list.height + 0.1 * sp;
+        assert!(inside, "{ctx}: {role:?} at {b:?} off a {} x {} page", list.width, list.height);
+        if matches!(role, Ink::Mora | Ink::Accidental | Ink::Bar | Ink::Clef) {
+            for &(other, n) in &ink {
+                if other == Ink::Note {
+                    assert!(overlap(b, n) <= 0.05 * sp, "{ctx}: {role:?} {b:?} under note {n:?}");
+                }
+            }
+        }
+    }
+    for (i, &(item, role, c, l)) in letters.iter().enumerate() {
+        for &(music, b) in &ink {
+            assert!(
+                overlap(l, b) <= 0.05 * sp,
+                "{ctx}: {role:?} {c:?} at {l:?} under {music:?} at {b:?}"
+            );
+        }
+        for &(other, r, d, b) in &letters[..i] {
+            if item != other {
+                assert!(
+                    overlap(l, b) <= 0.05 * sp,
+                    "{ctx}: {role:?} {c:?} at {l:?} under {r:?} {d:?} at {b:?}"
+                );
             }
         }
     }
 }
 
 #[test]
-fn a_mora_clears_the_notes_beside_it() {
+fn music_and_text_clear_their_neighbours_and_stay_on_the_page() {
     let metrics = LyricFont::Google.metrics();
+    let styles = [
+        ("default", StyleOptions::default()),
+        ("phrase", StyleOptions::default().with_phrase_lines(true)),
+        ("hyphens", StyleOptions::default().with_hyphens(Hyphens::EverySyllable)),
+        ("close lyrics", StyleOptions::default().with_lyric_drop(2.7)),
+        ("two lines", StyleOptions::default().with_initial(Initial::Lines(2))),
+        ("three lines", StyleOptions::default().with_initial(Initial::Lines(3))),
+        ("four lines", StyleOptions::default().with_initial(Initial::Lines(4))),
+    ];
     for (name, src) in scores() {
-        let eng = parse(&src).score.engrave(metrics, &StyleOptions::default());
-        for width in [300.0, 800.0] {
-            let list = eng.layout(width).display();
-            let sp = list.staff_space;
-            let boxes = |role: Ink| -> Vec<[f32; 4]> {
-                list.items
-                    .iter()
-                    .filter_map(|i| match i {
-                        Item::Glyph {
-                            glyph,
-                            x,
-                            y,
-                            scale,
-                            role: r,
-                            ..
-                        } if *r == role => {
-                            let (a, b, c, d) = GlyphId::from_id(*glyph).unwrap().ink();
-                            let k = scale * UNITS_PER_SPACE;
-                            Some([x + a * k, y + b * k, x + c * k, y + d * k])
-                        }
-                        _ => None,
-                    })
-                    .collect()
-            };
-            let notes = boxes(Ink::Note);
-            for m in boxes(Ink::Mora) {
-                for n in &notes {
-                    let pen = (m[2].min(n[2]) - m[0].max(n[0])).min(m[3].min(n[3]) - m[1].max(n[1]));
-                    assert!(pen <= 0.05 * sp, "{name} at {width}: mora {m:?} under the note at {n:?}");
-                }
+        let score = parse(&src).score;
+        for (label, style) in &styles {
+            let eng = score.engrave(metrics, style);
+            let phone = (33..=42).map(|spaces| spaces as f32 * neuma::LayoutOptions::default().scale);
+            for width in phone.chain([180.0, 220.0, 260.0, 300.0, 500.0, 800.0, 1200.0]) {
+                check(&eng.layout(width).display(), metrics, &format!("{name} at {width} ({label})"));
             }
         }
     }
