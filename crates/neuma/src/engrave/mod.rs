@@ -211,7 +211,8 @@ pub struct StyleOptions {
     /// Set each phrase on a line of its own, as hymnals set each line of a verse: a line ends
     /// at every half, full or double bar where it can; every line is set ragged, stretched
     /// toward the column's edge by at most a quarter of its width, its staff ending at its
-    /// ink; a phrase too long for the column is parted evenly over two lines; a word is
+    /// ink; a phrase too long for the column breaks at a light bar where possible,
+    /// otherwise as evenly as it can; a word is
     /// broken only when nothing else fits; and a first phrase that a one-staff initial's
     /// column alone would part is kept whole with that column a little narrower.
     pub phrase_lines: bool,
@@ -1168,17 +1169,21 @@ impl Score {
             // A nominal staff-to-staff distance (the staff, lyrics below it, and the gaps)
             // sizes the column the breaker indents for; layout sizes the capital itself to
             // the staves it actually spans. A one-staff initial runs from the staff's top line
-            // down to the lyric baseline, as in Solesmes books, so the lyrics' drop (more for
-            // a score that goes below the staff) counts too.
+            // down to the lyrics. Only layout knows which low notes fall on that first line.
             let line_pitch = crate::layout::BASELINE_PITCH;
             let lines = n.min(initial::MAX_LINES) as usize;
+            let scale = style.sanitized_initial_scale();
             let cap = if lines == 1 {
-                let lowest = e.note_positions.iter().copied().min().unwrap_or(0);
-                STAFF_HEIGHT + crate::layout::text_drop(style.sanitized_lyric_drop(), lowest)
+                let drop = if scale < 1.0 {
+                    style.sanitized_lyric_drop()
+                } else {
+                    let lowest = e.note_positions.iter().copied().min().unwrap_or(0);
+                    crate::layout::text_drop(style.sanitized_lyric_drop(), lowest)
+                };
+                STAFF_HEIGHT + drop
             } else {
                 STAFF_HEIGHT + line_pitch * (lines - 1) as f32
             };
-            let scale = style.sanitized_initial_scale();
             let initial_size = cap / CAP_HEIGHT * scale;
             let annotation_size = size * ANNOTATION_RATIO;
             let annotations = if style.annotation {

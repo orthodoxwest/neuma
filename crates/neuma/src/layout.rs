@@ -205,6 +205,14 @@ const AFTER_BAR_DEMERITS: f64 = -BREAK_WEIGHT * 200.0;
 /// phrase's end (after a half, full or double bar) earns a little more than a line costs, so a
 /// line ends at every one where the lines either side of it can be set.
 const PHRASE_END_DEMERITS: f64 = -1.05 * LINE_PENALTY;
+/// Two ragged lines cost at most 2 × (10 + 100)² in unevenness. Prefer a light
+/// bar to balancing them across a verse, but never buy another line for one.
+const LIGHT_PHRASE_DEMERITS: f64 = -25000.0;
+/// A last line with only one or two syllables and less than a quarter
+/// column of chant (excluding the clef) looks stranded. Charge about the
+/// cost of stretching the preceding line by 1–1.25 staff spaces per gap.
+const ORPHAN_FILL: f32 = 0.25;
+const ORPHAN_BADNESS: f32 = 30.0;
 /// With phrase lines, the extra demerits for a break inside a word: more than an uneven
 /// parting of a phrase costs, so a phrase too long for the column runs on at a word's end
 /// where it can.
@@ -328,6 +336,14 @@ impl Shapes {
     fn insert(&mut self, key: ShapeKey, shape: Arc<LineShape>) {
         self.by_hash.entry(key.hash).or_default().push((key, shape));
     }
+}
+
+/// Dimensions of a one-staff initial once the first line is known.
+#[derive(Clone, Copy)]
+struct InitialSize {
+    size: f32,
+    natural: f32,
+    above: f32,
 }
 
 /// Where the initial's capital goes, in staff spaces.
@@ -495,9 +511,8 @@ struct Spot {
     weight: f32,
     /// How far the gap before this segment may shrink, in staff spaces.
     shrink: f32,
-    /// This segment's text touches the previous syllable's, in the same word. Neither this
-    /// gap nor any since that syllable's text may stretch, or the word would come apart
-    /// with no hyphen.
+    /// This text stays with the previous syllable, either touching it or just
+    /// clear of its written hyphen. No gap since that syllable may stretch.
     touching: bool,
 }
 
@@ -548,11 +563,18 @@ fn place(cur: &Cursor, seg: &Space, hyphen: f32, every_hyphen: bool, word_space:
         // it unended; the next word's text still keeps a word space from it.
         let word_continues = cur.word_continues && !seg.word_start();
         match cur.lyric_right {
-            // A text with its own hyphen may touch the next one, and needs no other.
+            // A written hyphen already belongs to the first text. Give it the same
+            // clearance on the right as a centred one, without stretching that
+            // side alone when the line is justified.
             Some(r) if word_continues && cur.own_hyphen => {
-                text_need = Some(r - t.left);
-                x = x.max(r - t.left);
-                touching = x + t.left - r <= HYPHEN_MIN_GAP;
+                let need = if every_hyphen {
+                    r + cur.lyric_tail + hyphen * HYPHEN_CLEAR - t.ink_left()
+                } else {
+                    r - t.left
+                };
+                text_need = Some(need);
+                x = x.max(need);
+                touching = every_hyphen || x + t.left - r <= HYPHEN_MIN_GAP;
             }
             Some(r) if word_continues => {
                 // Within a word the texts may touch. If the notes hold them apart, or every
@@ -845,6 +867,9 @@ const INITIAL: u8 = 2;
 const HAS_CUSTOS: u8 = 4;
 /// A line ending here ends inside a word that goes on.
 const WORD_GOES_ON: u8 = 8;
+/// A final line starting here continues a phrase or a paragraph. Keep this in
+/// the fit so an edit to the preceding break invalidates cached candidates.
+const CONTINUATION: u8 = 16;
 
 impl Fit {
     fn closing(&self) -> Closing {
@@ -1249,6 +1274,11 @@ impl Engraving {
                 let bar_led = bar_first.get(k + 1) == Some(&true) && matches!(seg.after, Break::Allowed | Break::InMelisma);
                 let cost = self.break_cost(k) + if bar_led { BAR_SIDE_DEMERITS } else { 0.0 };
                 debug_assert_eq!(f64::from(cost as f32), cost);
+                let continuation = match k.checked_sub(1) {
+                    None => false,
+                    Some(prev) if self.phrase_lines => !self.phrase_end(prev),
+                    Some(prev) => !matches!(self.segments[prev].after, Break::Forced { .. }),
+                };
                 let flag = |on: bool, f: u8| if on { f } else { 0 };
                 Fit {
                     space: Space::of(seg),
@@ -1262,7 +1292,8 @@ impl Engraving {
                             INITIAL,
                         )
                         | flag(closing.custos.is_some(), HAS_CUSTOS)
-                        | flag(closing.word_goes_on, WORD_GOES_ON),
+                        | flag(closing.word_goes_on, WORD_GOES_ON)
+                        | flag(continuation, CONTINUATION),
                 }
             })
             .collect()
@@ -1308,7 +1339,9 @@ impl Engraving {
         } else {
             LYRIC_CLEARANCE
         };
-        let low = HALF_STAFF + self.text_drop() - clearance - tallest;
+        // The initial needs this line's clearance even when a later low note
+        // lowers the score's lyrics farther.
+        let low = HALF_STAFF + self.lyric_drop - clearance - tallest;
         let segment_ink = segments.iter().zip(xs).flat_map(|(seg, &x)| seg.pieces.iter().map(move |p| (p, x)));
         let inks: Vec<(f32, f32, f32)> = segment_ink
             .chain(others.iter().map(|p| (p, 0.0)))
@@ -1404,17 +1437,39 @@ impl Engraving {
         }
     }
 
-    /// The size a one-staff initial takes to run from the first line's top staff line down to
-    /// its lyric baseline, `baseline` below the staff's center, narrowed if need be to the
-    /// column the breaker left for it. Also its size before narrowing.
-    fn one_staff_initial(&self, init: &InitialBox, baseline: f32, column: f32) -> (f32, f32) {
-        let natural = (baseline + HALF_STAFF) / CAP_HEIGHT * init.scale;
+    /// The lyrics share a drop across the score, but only notes on the first
+    /// staff should make its capital taller.
+    fn opening_drop(&self, last: usize) -> f32 {
+        if self.lowest >= BELOW_STAFF {
+            return self.lyric_drop;
+        }
+        let lowest = self.segments[..=last]
+            .iter()
+            .flat_map(|s| s.heads.iter().map(|h| self.notes[s.note(h.note) as usize].position))
+            .min()
+            .unwrap_or(0);
+        text_drop(self.lyric_drop, lowest)
+    }
+
+    /// Size the initial to the first staff, narrowing it if need be to the column
+    /// the breaker left. Full-height capitals span from the first staff's top line
+    /// to its shared lyric baseline; lowered capitals (`scale < 1.0`) grow only for
+    /// low notes on the first staff itself.
+    fn one_staff_initial(&self, init: &InitialBox, last: usize, clear: f32, column: f32) -> InitialSize {
+        let drop = if init.lowered() {
+            self.opening_drop(last)
+        } else {
+            self.text_drop()
+        };
+        let baseline = HALF_STAFF + drop;
+        let natural = (baseline.max(clear) + HALF_STAFF) / CAP_HEIGHT * init.scale;
         let size = if init.advance_em > 0.0 {
             natural.min((column + INITIAL_SLACK) / init.advance_em)
         } else {
             natural
         };
-        (size, natural)
+        let above = if init.size > 0.0 { init.above * size / init.size } else { 0.0 };
+        InitialSize { size, natural, above }
     }
 
     /// How a line ending after segment `end` closes: whether it is set ragged, and the extra
@@ -1439,6 +1494,12 @@ impl Engraving {
         self.phrase_lines && seg.after == Break::Allowed && !seg.bars.is_empty() && !seg.light_bars && !text_leads(seg)
     }
 
+    /// A light bar can part a long phrase, but doesn't end a short one.
+    fn light_phrase_end(&self, end: usize) -> bool {
+        let seg = &self.segments[end];
+        self.phrase_lines && seg.after == Break::Allowed && seg.light_bars && !text_leads(seg)
+    }
+
     /// The extra demerits for a line break after segment `end`.
     fn break_cost(&self, end: usize) -> f64 {
         let after = self.segments[end].after;
@@ -1449,6 +1510,7 @@ impl Engraving {
         let in_word = if self.phrase_lines { IN_WORD_DEMERITS } else { 0.0 };
         match after {
             Break::Allowed if self.phrase_end(end) => PHRASE_END_DEMERITS,
+            Break::Allowed if self.light_phrase_end(end) => LIGHT_PHRASE_DEMERITS,
             Break::InMelisma => MELISMA_DEMERITS + in_word,
             Break::Allowed if seg.is_bar() && text_leads(seg) && end + 1 < self.segments.len() => BAR_SIDE_DEMERITS,
             Break::Allowed if seg.is_bar() => AFTER_BAR_DEMERITS,
@@ -1533,12 +1595,21 @@ impl Engraving {
                 } else if squeezed {
                     let r = (natural - target) / shrink;
                     (100.0 * r * r * r).min(10000.0)
-                } else if ragged && self.phrase_lines && (!end_of_score || first > 0 && !self.phrase_end(first - 1)) {
+                } else if ragged && self.phrase_lines && (!end_of_score || fits[first].flags & CONTINUATION != 0) {
                     // A phrase too long for the column is parted evenly, rather than leaving
                     // a word or two on a staff of their own: the score's last line too, when
                     // it ends a phrase begun on the line before.
                     let r = (target - natural).max(0.0) / target;
                     100.0 * r * r
+                } else if end_of_score && !self.phrase_lines && opts.last_line == LastLine::Ragged && fits[first].flags & CONTINUATION != 0
+                {
+                    let chant = (natural - start).max(0.0);
+                    let short = target * ORPHAN_FILL;
+                    if chant < short && matches!(fits[first..=last].iter().filter(|f| f.space.has(HAS_TEXT)).take(3).count(), 1 | 2) {
+                        ORPHAN_BADNESS * (2.0 - chant / short)
+                    } else {
+                        0.0
+                    }
                 } else if ragged {
                     0.0
                 } else if gaps == 0.0 {
@@ -1591,7 +1662,6 @@ impl Engraving {
             f(self.word_space),
             f(self.lyric_size),
             f(self.lyric_drop),
-            self.lowest as u32,
         ]);
         match set.clef {
             Some(c) => words.extend([1 + c.kind as u32, u32::from(c.line), u32::from(c.flat)]),
@@ -1828,12 +1898,24 @@ impl Engraving {
         {
             let floor = init.annotations.iter().map(|a| a.1).fold(0.0f32, f32::max);
             let columns = [0.9, 0.8, 0.7, MIN_FIT_COLUMN].map(|share| placed.column * share);
-            let mut columns = columns.into_iter().filter(|&c| c >= floor && c < placed.column);
+            let columns = columns.into_iter().filter(|&c| c >= floor && c < placed.column);
             let target = (usable_width(width) / opts.sanitized().scale).min(MAX_WIDTH);
-            let fits = |&column: &f32| self.first_phrase_fits(target, init.before + column + INITIAL_GAP, opts);
-            // As before, don't narrow at all if even the smallest initial fails.
-            if let Some(narrowest) = columns.next_back().filter(fits) {
-                let column = columns.find(fits).unwrap_or(narrowest);
+            // First try for the whole phrase. Only if that fails, try to keep
+            // the opening verse up to its light bar, unless it already fits.
+            let narrow = |ends: fn(&Self, usize) -> bool| {
+                let mut columns = columns.clone();
+                let fits = |&column: &f32| self.first_phrase_fits(target, init.before + column + INITIAL_GAP, opts, ends);
+                let narrowest = columns.next_back().filter(fits)?;
+                Some(columns.find(fits).unwrap_or(narrowest))
+            };
+            let column = narrow(Self::phrase_end).or_else(|| {
+                let last = layout.lines[0].last;
+                if (0..=last).any(|k| self.light_phrase_end(k)) {
+                    return None;
+                }
+                narrow(Self::light_phrase_end)
+            });
+            if let Some(column) = column {
                 let mut once = LayoutCache {
                     once: true,
                     ..LayoutCache::default()
@@ -1849,7 +1931,7 @@ impl Engraving {
     /// bar immediately after it can make breaking there more expensive than splitting
     /// the phrase. In that case follow the same costs and tie order as `break_lines`,
     /// only until every remaining path agrees on whether line one ends a phrase.
-    fn first_phrase_fits(&self, target: f32, indent: f32, opts: &LayoutOptions) -> bool {
+    fn first_phrase_fits(&self, target: f32, indent: f32, opts: &LayoutOptions, ends: fn(&Self, usize) -> bool) -> bool {
         let fits = self.fits();
         // Cheapest path to each reachable segment and whether it kept the first phrase.
         let mut best = vec![Some((0.0, false))];
@@ -1870,7 +1952,7 @@ impl Engraving {
                     }
                     pending[usize::from(kept)] -= 1;
                 }
-                let kept = if first == 0 { self.phrase_end(end) } else { whole };
+                let kept = if first == 0 { ends(self, end) } else { whole };
                 best[end + 1] = Some((total, kept));
                 pending[usize::from(kept)] += 1;
             });
@@ -1953,20 +2035,17 @@ impl Engraving {
 
     /// Where the initial goes beside the first `lines`, in a column `column` wide, and how
     /// big it is; with how far down its ink reaches.
-    fn place_initial(&self, lines: &[PlacedLine], column: f32) -> Option<(PlacedInitial, f32)> {
+    fn place_initial(&self, lines: &[PlacedLine], column: f32, opening: Option<InitialSize>) -> Option<(PlacedInitial, f32)> {
         let init = self.initial.as_ref()?;
         let first = lines.first()?;
-        let (baseline, size, natural) = if init.lines == 1 {
-            // Standing on the first line's lyric baseline, the lyrics running on beside it,
-            // and reaching up to the staff's top line.
-            let has_lyrics = self.segments[first.first..=first.last].iter().any(|s| s.lyric.is_some());
-            let baseline = if has_lyrics {
+        let (baseline, size, natural, above) = if let Some(cap) = opening {
+            // Stand on the shared lyric baseline, sized to the first staff alone.
+            let baseline = if first.has_lyrics {
                 first.baseline
             } else {
                 first.staff + HALF_STAFF + self.text_drop()
             };
-            let (size, natural) = self.one_staff_initial(init, baseline - first.staff, column);
-            (baseline, size, natural)
+            (baseline, cap.size, cap.natural, cap.above)
         } else {
             // From the first staff's top line to the bottom line of the last staff it spans.
             let last = &lines[init.lines.min(lines.len()) - 1];
@@ -1976,21 +2055,25 @@ impl Engraving {
             if init.advance_em > 0.0 {
                 size = size.min(column / init.advance_em);
             }
-            (last.staff + HALF_STAFF, size, natural)
+            (last.staff + HALF_STAFF, size, natural, init.above)
         };
         let width = init.advance_em * size;
         let placed = PlacedInitial {
-            // Centred in its column, but never out past the margin.
-            x: init.before + ((column - width) / 2.0).max(-init.before),
+            // Flush initials stay at the margin even under a wider annotation.
+            x: if init.before == 0.0 {
+                0.0
+            } else {
+                (init.before + (column - width) / 2.0).max(0.0)
+            },
             baseline,
             size,
             column,
             natural_width: init.advance_em * natural,
             annotation_baseline: if init.lowered() {
                 // Over the capital's own top, which stands below the staff's top line.
-                baseline - size * CAP_HEIGHT - init.above * size / init.size - ANNOTATION_GAP
+                baseline - size * CAP_HEIGHT - above - ANNOTATION_GAP
             } else {
-                first.staff - HALF_STAFF - init.above - ANNOTATION_GAP
+                first.staff - HALF_STAFF - above - ANNOTATION_GAP
             },
         };
         Some((placed, baseline + init.descent * size))
@@ -2051,6 +2134,7 @@ impl Engraving {
         let placed = kept.max(indented).min(ranges.len());
         let mut rights = Vec::with_capacity(placed);
         let mut prev_baseline: Option<f32> = None;
+        let mut opening = None;
         // A line set from the same segments as one of the last layout's, under the same
         // conditions, is set the same: only how far down the page it goes is worked out again.
         let old_shapes = std::mem::take(&mut cache.shapes);
@@ -2091,16 +2175,20 @@ impl Engraving {
             if li == 0
                 && let Some(init) = &self.initial
             {
-                ink_top = ink_top.min(-HALF_STAFF - init.above);
+                if init.lines == 1 {
+                    opening = Some(self.one_staff_initial(init, last, shape.clear, column));
+                }
+                let above = opening.map_or(init.above, |cap| cap.above);
+                ink_top = ink_top.min(-HALF_STAFF - above);
                 if !init.annotations.is_empty() {
                     let lines = init.annotations.len() as f32;
                     let cap_top = if init.lowered() {
-                        HALF_STAFF + self.text_drop() - init.size * CAP_HEIGHT
+                        (HALF_STAFF + self.text_drop()).max(shape.clear) - opening.map_or(init.size, |cap| cap.size) * CAP_HEIGHT
                     } else {
                         -HALF_STAFF
                     };
-                    ink_top = ink_top
-                        .min(cap_top - init.above - ANNOTATION_GAP - init.annotation_ascent - (lines - 1.0) * init.annotation_size * 1.1);
+                    ink_top =
+                        ink_top.min(cap_top - above - ANNOTATION_GAP - init.annotation_ascent - (lines - 1.0) * init.annotation_size * 1.1);
                 }
             }
             let mut top = y;
@@ -2128,7 +2216,8 @@ impl Engraving {
             // Under a one-staff initial, which stands on the first line's lyric baseline, the
             // second line's ink keeps clear of its tail (a Q's), its staff lines included.
             if li == 1
-                && let Some(init) = self.initial.as_ref().filter(|i| i.lines == 1)
+                && let Some(cap) = opening
+                && let Some(init) = &self.initial
                 && let Some(line0) = lines.first()
             {
                 let reach = init.before + column + INITIAL_GAP;
@@ -2143,8 +2232,7 @@ impl Engraving {
                     .filter(|p| p.ink_box()[0] < reach)
                     .map(|p| p.ink_box()[1])
                     .fold(if staffless { f32::INFINITY } else { -HALF_STAFF - STEM / 2.0 }, f32::min);
-                let (size, _) = self.one_staff_initial(init, line0.baseline - line0.staff, column);
-                let tail = line0.baseline + init.depth_em * size + INITIAL_TAIL_GAP;
+                let tail = line0.baseline + init.depth_em * cap.size + INITIAL_TAIL_GAP;
                 let shift = tail - (staff + under);
                 if shift > 0.0 {
                     top += shift;
@@ -2175,7 +2263,7 @@ impl Engraving {
         let mut height = lines.get(kept.wrapping_sub(1)).map_or(0.0, |l| l.bottom);
         // The capital runs from the first staff's top line to the bottom line of the last
         // staff it spans, narrowed if need be to fit the column the breaker left for it.
-        let initial = self.place_initial(&lines, column).map(|(initial, bottom)| {
+        let initial = self.place_initial(&lines, column, opening).map(|(initial, bottom)| {
             height = height.max(bottom);
             initial
         });
@@ -2745,15 +2833,17 @@ mod tests {
     fn first_phrase_trials_agree_with_full_breaking() {
         let style = StyleOptions::default().with_phrase_lines(true);
         let opts = LayoutOptions::default();
-        for bars in ["(;)", "(;) (,)", "(;) (;)", "(;) (:) (,)"] {
+        for bars in ["(,)", "(,) (,)", "(,) (;)", "(;)", "(;) (,)", "(;) (;)", "(;) (:) (,)"] {
             let src = format!("(c4) O(g) Christ(h) Re(g)deem(h)er(g) of(h) us(g) all,(h) {bars} Pro(g)tect(h) thy(g) ser(h)vants(g) (::)");
             let eng = parse(&src).score.engrave(&ApproxMeasure, &style);
             let init = eng.initial.as_ref().unwrap();
             for width in (180..310).map(|i| i as f32) {
                 let column = init.column() * MIN_FIT_COLUMN;
-                let fits = eng.first_phrase_fits(width / opts.scale, init.before + column + INITIAL_GAP, &opts);
                 let narrow = eng.lay_out(width, &opts, Some(-column), &mut LayoutCache::default());
-                assert_eq!(eng.phrase_end(narrow.lines[0].last), fits, "{src} {width}");
+                for ends in [Engraving::phrase_end, Engraving::light_phrase_end] {
+                    let fits = eng.first_phrase_fits(width / opts.scale, init.before + column + INITIAL_GAP, &opts, ends);
+                    assert_eq!(ends(&eng, narrow.lines[0].last), fits, "{src} {width}");
+                }
             }
         }
     }
@@ -2855,5 +2945,191 @@ mod tests {
         let layout = eng.layout_with(800.0, &LayoutOptions::default());
         assert_eq!(layout.lines.len(), 2);
         assert!(eng.bar_first()[layout.lines[1].first]);
+    }
+
+    #[test]
+    fn a_light_bar_parts_only_a_phrase_that_must_wrap() {
+        let style = StyleOptions::default().with_initial(Initial::None).with_phrase_lines(true);
+        let src = "(c4) O(g) Lord,(h) (,) give(g) us(g) peace(h) in(g) our(h) time.(g) (;) A(g)men.(g) (::)";
+        let eng = parse(src).score.engrave(&ApproxMeasure, &style);
+        let opts = LayoutOptions::default().with_scale(1.0);
+        let wide = eng.layout_with(100.0, &opts);
+        assert_eq!(wide.lines.len(), 2);
+        assert!(eng.phrase_end(wide.lines[0].last));
+        let narrow = eng.layout_with(33.0, &opts);
+        assert_eq!(narrow.lines.len(), 3);
+        assert!(eng.light_phrase_end(narrow.lines[0].last));
+        assert!(eng.phrase_end(narrow.lines[1].last));
+
+        let lead = parse("(c4) Lord(g) <sp>V/</sp>.(,) Give(g) us(h) peace.(g) (::)")
+            .score
+            .engrave(&ApproxMeasure, &style);
+        assert!(lead.segments[1].light_bars);
+        assert!(!lead.light_phrase_end(1));
+        assert_eq!(lead.break_cost(1), BAR_SIDE_DEMERITS);
+    }
+
+    #[cfg(feature = "font-google")]
+    #[test]
+    fn the_initial_can_narrow_to_the_opening_quarter_bar() {
+        let src = "(c4) To(h) thee,(j) be(j)fore(j) the(i) close(h) of(i) day,(i.) (,) Cre(h)a(h)tor(h) of(g) the(h) world,(i) we(h) pray(g.) (;)";
+        let style = StyleOptions::default()
+            .with_initial_scale(0.5)
+            .with_initial_margin(0.0)
+            .with_hyphens(crate::Hyphens::EverySyllable)
+            .with_phrase_lines(true);
+        let eng = parse(src).score.engrave(crate::LyricFont::Google.metrics(), &style);
+        let opts = LayoutOptions::default().with_scale(19.0 / 2.45);
+        for spaces in 33..=42 {
+            let width = spaces as f32 * opts.scale;
+            let full = eng.lay_out(width, &opts, None, &mut LayoutCache::default());
+            let layout = eng.layout_with(width, &opts);
+            assert!(layout.width <= spaces as f32 + 1e-4);
+            let initial = layout.initial.unwrap();
+            let nominal = full.initial.unwrap();
+            if spaces >= 41 {
+                assert!(!eng.light_phrase_end(full.lines[0].last));
+                assert_eq!(layout.lines.len(), 2);
+                assert!(eng.light_phrase_end(layout.lines[0].last));
+                assert!(initial.size < nominal.size && initial.column >= nominal.column * MIN_FIT_COLUMN);
+            } else {
+                // Even the narrowest column cannot fit the opening verse.
+                assert_eq!(initial.column, nominal.column);
+            }
+        }
+        assert_eq!(eng.layout_with(100.0 * opts.scale, &opts).lines.len(), 1);
+    }
+
+    #[cfg(feature = "font-google")]
+    #[test]
+    fn a_ragged_antiphon_keeps_a_word_with_its_last_syllables() {
+        let src = "(c4) Turn(g) thou,(h) there(i)fore,(j.) (,) O(g) our(h) in(j)ter(i)ces(h)sor,(g.) (;) \
+                   those(j) thine(g) eyes(h) of(f) pi(d)ty(e) and(f) lov(g)ing-(f)kind(hg)ness(g.) (,) up(f)on(e) us(d) sin(ed)ners.(c.) (:)";
+        let style = StyleOptions::default()
+            .with_initial_scale(0.5)
+            .with_initial_margin(0.0)
+            .with_hyphens(crate::Hyphens::EverySyllable);
+        let eng = parse(src).score.engrave(crate::LyricFont::Google.metrics(), &style);
+        let opts = LayoutOptions::default().with_scale(19.0 / 2.45);
+        for spaces in 33..=42 {
+            let layout = eng.layout_with(spaces as f32 * opts.scale, &opts);
+            let (last, before) = layout.lines.split_last().unwrap();
+            let lyrics = eng.segments[last.first..]
+                .iter()
+                .filter_map(|s| s.lyric.as_ref())
+                .collect::<Vec<_>>();
+            assert!(lyrics.len() >= 3, "{spaces}");
+            if spaces >= 41 {
+                // Previously "sinners" alone at 41 and just "ners" at 42.
+                assert_eq!(lyrics[0].runs[0].text, "us");
+                assert!(before.last().unwrap().stretch < 0.5);
+            }
+        }
+    }
+
+    #[test]
+    fn a_forced_or_single_short_line_has_no_orphan_penalty() {
+        let style = StyleOptions::default().with_initial(Initial::None);
+        for src in ["(c4) me(g) (::)", "(c4) Lord(g) (z) me(g) (::)", "(c4) Lord(g) me(g) (::)"] {
+            let eng = parse(src).score.engrave(&ApproxMeasure, &style);
+            let first = eng.segments.len() - 2;
+            let mut cost = None;
+            eng.line_candidates(first, 42.0, &LayoutOptions::default(), &eng.fits(), &mut |c| {
+                cost = Some(c.demerits)
+            });
+            let ordinary = LINE_PENALTY + 100.0;
+            if first == 0 || src.contains("(z)") {
+                assert_eq!(cost, Some(ordinary));
+            } else {
+                assert!(cost.unwrap() > ordinary);
+            }
+        }
+    }
+
+    #[test]
+    fn a_written_hyphen_keeps_its_clearance_without_a_second_mark() {
+        let style = StyleOptions::default()
+            .with_initial(Initial::None)
+            .with_hyphens(crate::Hyphens::EverySyllable);
+        let opts = LayoutOptions::default().with_scale(1.0);
+        for phrase in [true, false] {
+            let eng = parse("(c4) Vir(h)gin-(g)born(h) of(g) thee.(h) (::)")
+                .score
+                .engrave(&ApproxMeasure, &style.clone().with_phrase_lines(phrase));
+            for spaces in 33..=42 {
+                let layout = eng.layout_with(spaces as f32, &opts);
+                let line = &layout.lines[0];
+                assert_eq!(line.hyphens.len(), 1);
+                let written = eng.segments[1].lyric.as_ref().unwrap();
+                assert_eq!(written.runs[0].text, "gin-");
+                let right = line.xs[1] + written.ink_right();
+                let next = line.xs[2] + eng.segments[2].lyric.as_ref().unwrap().ink_left();
+                assert!((next - right - eng.hyphen * HYPHEN_CLEAR).abs() < 1e-4, "{spaces}: {next} {right}");
+                assert!(line.hyphens[0] < line.xs[1] + written.ink_left());
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_low_note_on_the_first_staff_enlarges_a_lowered_initial() {
+        let lowered = StyleOptions::default().with_initial_scale(0.5).with_phrase_lines(true);
+        let full = StyleOptions::default().with_phrase_lines(true);
+        let opts = LayoutOptions::default().with_scale(1.0);
+        let hymn = |style: &StyleOptions, note| {
+            parse(&format!("(c4) To(g) thee(h) (;) we(g) sing({note}) (::)"))
+                .score
+                .engrave(&ApproxMeasure, style)
+        };
+        let [normal, low] = ['g', 'b'].map(|n| hymn(&lowered, n));
+        let opening = parse("(c4) To(g) thee(b) (::)").score.engrave(&ApproxMeasure, &lowered);
+        let full_low = hymn(&full, 'b');
+        for spaces in 33..=42 {
+            let [a, b, c, f] = [&normal, &low, &opening, &full_low].map(|eng| eng.layout_with(spaces as f32, &opts));
+            assert_eq!(a.lines.len(), 2);
+            assert_eq!(b.lines.len(), 2);
+            assert_eq!(a.initial.unwrap().size, b.initial.unwrap().size);
+            assert_eq!(a.lines[0].indent, b.lines[0].indent);
+            assert_eq!(b.initial.unwrap().baseline, b.lines[0].baseline);
+            let cap = c.initial.unwrap();
+            assert!(cap.size > a.initial.unwrap().size);
+            // A full-height initial (`scale == 1.0`) still runs from the first staff's top line
+            // down to line 0's shared lyric baseline.
+            let fcap = f.initial.unwrap();
+            assert!((fcap.baseline - fcap.size * CAP_HEIGHT - (f.lines[0].staff - HALF_STAFF)).abs() < 1e-4);
+        }
+        // An accented initial whose opening staff pushes lyrics below the nominal drop (`clear > baseline`)
+        // still reserves room for its scaled accent and annotation without clipping at y = 0.
+        for scale in [0.5, 1.0] {
+            let style = StyleOptions::default().with_initial_scale(scale);
+            let eng = parse("annotation: VIII;\n%%\n(c4) É(a_0)le(g)i(h)son.(g) (::)")
+                .score
+                .engrave(&ApproxMeasure, &style);
+            let init = eng.initial.as_ref().unwrap();
+            let layout = eng.layout_with(40.0, &opts);
+            let cap = layout.initial.unwrap();
+            assert!(cap.annotation_baseline >= init.annotation_ascent);
+        }
+    }
+
+    #[test]
+    fn a_flush_narrow_initial_stays_at_the_margin_under_its_annotation() {
+        let style = StyleOptions::default()
+            .with_initial_scale(0.5)
+            .with_initial_margin(0.0)
+            .with_phrase_lines(true);
+        let eng = parse("annotation: VIII;\n%%\n(c4) In(h) thee,(g) O(h) Lord(g) (;) we(h) trust.(g) (::)")
+            .score
+            .engrave(&ApproxMeasure, &style);
+        let init = eng.initial.as_ref().unwrap();
+        let width = init.annotations[0].1;
+        assert!(width > init.width);
+        for spaces in 33..=42 {
+            let layout = eng.layout_with(spaces as f32, &LayoutOptions::default().with_scale(1.0));
+            let cap = layout.initial.unwrap();
+            assert_eq!(cap.x, 0.0);
+            assert!(width <= cap.column && cap.column < layout.lines[0].indent);
+            assert!(cap.annotation_baseline + eng.descent * init.annotation_size < cap.baseline - CAP_HEIGHT * cap.size);
+            assert!(cap.annotation_baseline >= init.annotation_ascent);
+        }
     }
 }
