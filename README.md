@@ -394,22 +394,33 @@ The same entry is `neuma::summarize` in Rust, `summarize(gabc)` in the browser a
 ### Command line
 
 ```text
-neuma render [--width PX] [--scale PX] [--initial LINES] [--max-lines N] FILE|-   SVG to stdout
+neuma render [OPTIONS] FILE|-       SVG to stdout
 neuma check FILE...                 diagnostics, with fixes; exits 1 on errors
-neuma notes FILE                    the layout and timeline as JSON
+neuma notes [OPTIONS] FILE|-        the layout and timeline as JSON
 neuma info FILE...                  one library entry per file, as JSON lines
 neuma tones                         the built-in psalm tones
 neuma point --tone TONE FILE        psalm text with pointing marks added
-neuma psalm --tone TONE FILE        psalm text set to a tone, as GABC
+neuma psalm --tone TONE FILE        GABC or pointed psalter text
 neuma --help | --version
 ```
+
+`render` and `notes` share layout options including `--width PX`, `--scale PX`, `--initial LINES`,
+`--max-lines N`, `--phrase-lines`, `--mode-case lower|upper` and `--hyphens gregoriotex|every`.
+Choose a built-in `--font` or pass `--metrics FILE.nmet` from `neuma-metrics`. Set the same
+font in the page that displays the SVG. Only `render` accepts `--decorative` and `--crisp-staff`.
+
+`psalm --display` prints pointed verses, one per line. Both psalm formats accept
+`--accents all|none|outside-flex`. With `--metrics FILE.nmet`, `psalm` checks engraving
+diagnostics while writing GABC. With `--display` it only validates the table.
+`point --strict` still prints the pointed text and exits 1 if any half-verse is marked
+`point::unsure`.
 
 A file named `-` is stdin, and without a file every command but `tones` reads stdin.
 Use `--` to end the options before a file whose name starts with `-`.
 `--help` and `--version` answer without reading stdin, after any command. Each command
-takes only its own options (`neuma COMMAND --help` lists them). An unknown command or option,
-an option without its value, or a width or scale out of range (a width above 0 and at most
-1000000, a scale from 0.01 to 1000) is an error.
+takes only its own options. `neuma COMMAND --help` shows the full help for all commands.
+An unknown command or option, an option without its value, or a width or scale out of range
+(a width above 0 and at most 1000000, a scale from 0.01 to 1000) is an error.
 
 Diagnostics come one to a line as `FILE:LINE:COL: SEVERITY: CODE: MESSAGE`, with the fix, if
 there is one, on the next line: from `neuma check` on stdout, in order of position, and from

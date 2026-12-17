@@ -11,11 +11,14 @@ cargo install neuma-metrics
 neuma-metrics --regular Font-Regular.otf --italic Font-Italic.otf -o font.nmet
 ```
 
-It takes `--regular` and, optionally, `--italic`, `--bold` and `--bold-italic` TrueType or
-OpenType files. It shapes each character, and each pair of characters lyrics are likely to
+Supply at least one TrueType or OpenType file. Each of `--regular`, `--italic`, `--bold` and
+`--bold-italic` may appear once. The tool shapes each character and each pair lyrics are likely to
 set, with the features renderers use for lyrics (kerning on, ligatures off), and writes the
 advances and kerning, with no outlines. A table records the SHA-256 of each font it was
 measured from.
+
+Use the table with `neuma render --metrics font.nmet score.gabc` or
+`neuma notes --metrics font.nmet score.gabc`.
 
 Load the table with `MetricsTable::from_bytes` and engrave with it:
 

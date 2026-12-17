@@ -9,8 +9,8 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["gregorian", "chant", "font-metrics", "opentype", "kerning"]
 categories = ["development-tools::build-utils", "text-processing"]
-# The tests read files elsewhere in the repository, so they stay out of the package.
-exclude = ["tests/"]
+# Repository-only tests and collision checks.
+exclude = ["tests/", "examples/"]
 
 [dependencies]
 neuma.workspace = true

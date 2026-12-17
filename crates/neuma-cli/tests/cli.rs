@@ -110,6 +110,10 @@ fn unknown_commands_and_flags_are_usage_errors() {
         (&["info", "--width", "500"], "info: unknown option `--width`"),
         (&["render", "--tone", "8.G"], "render: unknown option `--tone`"),
         (&["point", "--intone", "every"], "point: unknown option `--intone`"),
+        (&["notes", "--decorative"], "notes: unknown option `--decorative`"),
+        (&["notes", "--crisp-staff"], "notes: unknown option `--crisp-staff`"),
+        (&["render", "--metrics", "a", "--font", "google"], "--font and --metrics"),
+        (&["notes", "--font", "google", "--metrics", "a"], "--font and --metrics"),
         (&["tones", "extra"], "tones takes no arguments"),
         (&["render", "a.gabc", "b.gabc"], "render takes one file"),
         (&["psalm", "--tone", "8.G", "a.txt", "b.txt"], "psalm takes one file"),
@@ -125,7 +129,7 @@ fn unknown_commands_and_flags_are_usage_errors() {
 }
 
 #[test]
-fn numeric_flags_are_validated() {
+fn flag_values_are_validated() {
     let cases: &[&[&str]] = &[
         &["render", "--width", "abc"],
         &["render", "--width", "-5"],
@@ -141,6 +145,9 @@ fn numeric_flags_are_validated() {
         &["render", "--initial", "-1"],
         &["check", "--initial", "x"],
         &["render", "--font", "times"],
+        &["render", "--mode-case", "title"],
+        &["notes", "--hyphens", "none"],
+        &["psalm", "--accents", "some"],
     ];
     let gabc = "(c4) a(f)";
     for args in cases {
@@ -220,7 +227,16 @@ fn stderr_write_errors_are_no_panic() {
 
 #[test]
 fn flags_without_a_value_are_usage_errors() {
-    for flag in ["--width", "--scale", "--initial", "--font", "--max-lines"] {
+    for flag in [
+        "--width",
+        "--scale",
+        "--initial",
+        "--font",
+        "--max-lines",
+        "--metrics",
+        "--mode-case",
+        "--hyphens",
+    ] {
         let out = run(&["render", flag], "(c4) a(f)");
         assert_eq!(out.status.code(), Some(2), "{flag}");
         assert!(
@@ -229,7 +245,7 @@ fn flags_without_a_value_are_usage_errors() {
             stderr(&out)
         );
     }
-    for flag in ["--tone", "--tone-file", "--name", "--intone"] {
+    for flag in ["--tone", "--tone-file", "--name", "--intone", "--accents", "--metrics"] {
         let out = run(&["psalm", flag], "");
         assert_eq!(out.status.code(), Some(2), "{flag}");
         assert!(
@@ -368,6 +384,7 @@ fn psalm_and_point_report_like_check() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(stderr(&out), "<stdin>:1:1: warning: apply::empty: there is no verse to sing\n");
     let out = run(&["point", "--tone", "8.G", "-"], "");
+    assert!(out.stdout.is_empty());
     assert!(out.status.success(), "{}", stderr(&out));
 }
 
@@ -439,4 +456,165 @@ fn non_utf8_arguments_are_errors() {
     let err = stderr(&out);
     assert!(err.contains("isn't valid UTF-8") && !err.contains("panicked"), "{err}");
     assert!(err.contains("usage: neuma"), "{err}");
+}
+
+const SCORE: &str = "mode: 4;\n%%\n(c4) Al(f)le(g)lu(h)ia(g) (:) A(f)men(g) (::)";
+
+#[test]
+fn notes_prints_layout_and_timeline() {
+    let out = run(&["notes", "--width", "600", "--mode-case", "upper", "--phrase-lines"], SCORE);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let page: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(page["width"], 600);
+    assert!(page["height"].as_f64().unwrap() > 0.0);
+    let notes = page["timeline"]["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 6);
+    assert_eq!(notes[0]["syllableText"], "Al");
+    assert_eq!(notes[0]["line"], 0);
+    assert_eq!(notes[5]["line"], 1);
+    assert!(notes[5]["start"].as_f64().unwrap() > 0.0);
+}
+
+#[test]
+fn tones_lists_simple_and_solemn_forms() {
+    let out = run(&["tones"], "");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let text = stdout(&out);
+    for name in ["6.F", "dir", "1.D.solemn"] {
+        assert!(
+            text.lines()
+                .any(|l| l.split_whitespace().next() == Some(name) && l.contains("mediant:") && l.contains("termination:")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn render_style_and_svg_options() {
+    let default = run(&["render"], SCORE);
+    let explicit = run(&["render", "--mode-case", "lower", "--hyphens", "gregoriotex"], SCORE);
+    assert!(default.status.success());
+    assert_eq!(default.stdout, explicit.stdout);
+    let plain = stdout(&default);
+    assert!(plain.contains(">iv</text>"));
+    assert!(!plain.contains("aria-hidden") && !plain.contains("crispEdges"));
+
+    let out = run(
+        &["render", "--mode-case", "upper", "--phrase-lines", "--decorative", "--crisp-staff"],
+        SCORE,
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+    let svg = stdout(&out);
+    assert!(svg.contains(">IV</text>"));
+    assert!(svg.contains(r#"aria-hidden="true""#));
+    assert!(svg.contains(r#"shape-rendering="crispEdges""#));
+    assert_eq!(plain.matches("neuma-clef").count(), 1);
+    assert_eq!(svg.matches("neuma-clef").count(), 2);
+
+    let every = run(&["render", "--hyphens", "every"], SCORE);
+    assert!(every.status.success(), "{}", stderr(&every));
+    assert!(stdout(&every).matches("neuma-hyphen").count() > plain.matches("neuma-hyphen").count());
+}
+
+#[test]
+fn custom_metrics_match_the_same_builtin_table() {
+    let dir = scratch("metrics");
+    let path = dir.join("lyrics.nmet");
+    let bytes = include_bytes!("../../neuma/fonts/eb-garamond-12.bin");
+    std::fs::write(&path, bytes).unwrap();
+    let file = path.to_str().unwrap();
+    for cmd in ["render", "notes"] {
+        let custom = run(&[cmd, "--metrics", file], SCORE);
+        assert!(custom.status.success(), "{}", stderr(&custom));
+        assert_eq!(custom.stdout, run(&[cmd, "--font", "eb-garamond-12"], SCORE).stdout);
+        assert_ne!(custom.stdout, run(&[cmd], SCORE).stdout);
+    }
+    let text = "Praise the Lord * Praise the Lord";
+    let custom = run(&["psalm", "--tone", "8.G", "--metrics", file], text);
+    assert!(custom.status.success(), "{}", stderr(&custom));
+    assert_eq!(custom.stdout, run(&["psalm", "--tone", "8.G"], text).stdout);
+
+    let checked = run(&["check", "--metrics", file], SCORE);
+    assert!(checked.status.success(), "{}", stderr(&checked));
+
+    // Psalm engraving uses the supplied faces even though GABC itself carries no widths.
+    let mut italic_only = neuma::MetricsTable::from_bytes(bytes).unwrap();
+    italic_only.faces.retain(|face| face.italic);
+    std::fs::write(&path, italic_only.to_bytes()).unwrap();
+    let synthetic = run(&["psalm", "--tone", "8.G", "--metrics", file], text);
+    assert!(synthetic.status.success() && stderr(&synthetic).contains("text::synthetic-face"));
+    assert_eq!(synthetic.stdout, custom.stdout);
+
+    std::fs::write(&path, b"not a table").unwrap();
+    for cmd in ["render", "notes", "psalm"] {
+        let out = run(&[cmd, "--metrics", file], "");
+        assert_eq!(out.status.code(), Some(2));
+        assert!(stderr(&out).contains(file) && stderr(&out).contains("not a neuma metrics table"));
+        assert!(out.stdout.is_empty());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+    let missing = run(&["notes", "--metrics", file], SCORE);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(stderr(&missing).contains(file) && missing.stdout.is_empty());
+}
+
+#[test]
+fn psalm_accents_and_display() {
+    let text = "1 Know this also, that the Lord hath chosen to · himsélf † the man that is · gódly * when I call upon the Lord, · hé will hear me.";
+    let gabc = run(&["psalm", "--tone", "8.G", "--accents", "outside-flex"], text);
+    assert!(gabc.status.success(), "{}", stderr(&gabc));
+    let score = stdout(&gabc);
+    assert!(
+        score.contains("self(") && score.contains("gód(") && score.contains("hé("),
+        "{score}"
+    );
+    for (accents, expected) in [
+        ("all", text.to_owned()),
+        ("outside-flex", text.replace("himsélf", "himself")),
+        ("none", text.replace('é', "e").replace('ó', "o")),
+    ] {
+        let verses = format!("{text}\n{}", text.replacen('1', "2", 1));
+        let out = run(&["psalm", "--tone", "8.G", "--accents", accents, "--display"], &verses);
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert_eq!(
+            stdout(&out).replace('\u{a0}', " "),
+            format!("{expected}\n{}\n", expected.replacen('1', "2", 1))
+        );
+    }
+    // Rubrics keep their brackets in plain-text display output, and GABC-only flags are rejected.
+    let rubric = run(
+        &["psalm", "--tone", "8.G", "--display"],
+        "1 [Stand.] Praise the Lord * all ye nations.",
+    );
+    assert!(rubric.status.success(), "{}", stderr(&rubric));
+    assert!(stdout(&rubric).contains("[Stand.]"), "{}", stdout(&rubric));
+    assert_eq!(
+        run(&["psalm", "--tone", "8.G", "--display", "--name", "Ps 116"], "").status.code(),
+        Some(2)
+    );
+    assert_eq!(
+        run(&["psalm", "--tone", "8.G", "--display", "--metrics", "x.nmet"], "")
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
+fn strict_pointing_preserves_output_and_fails_only_when_unsure() {
+    let args = ["point", "--tone", "8.G", "--strict"];
+    let empty = run(&args, "");
+    assert!(empty.status.success() && empty.stdout.is_empty() && empty.stderr.is_empty());
+    let sure = run(&args, "Praise the Lord * Praise the Lord");
+    assert!(sure.status.success() && !stderr(&sure).contains("point::unsure"));
+    assert!(stdout(&sure).contains("Lórd"));
+
+    let text = "O praise the Lord, all ye heathen * praise him, all ye nations.";
+    let normal = run(&args[..3], text);
+    let strict = run(&args, text);
+    assert!(normal.status.success());
+    assert_eq!(strict.status.code(), Some(1));
+    assert!(stderr(&strict).contains("point::unsure"));
+    assert_eq!(strict.stdout, normal.stdout);
+    assert_eq!(strict.stderr, normal.stderr);
 }
