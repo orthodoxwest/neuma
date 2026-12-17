@@ -59,7 +59,8 @@ fn notes_keep_off_the_lyrics_and_ink_stays_on_the_page() {
     let metrics = LyricFont::Google.metrics();
     for (name, src) in scores() {
         let eng = parse(&src).score.engrave(metrics, &StyleOptions::default());
-        for width in [300.0, 500.0, 800.0, 1200.0] {
+        let phone = (33..=42).map(|spaces| spaces as f32 * neuma::LayoutOptions::default().scale);
+        for width in phone.chain([300.0, 500.0, 800.0, 1200.0]) {
             let list = eng.layout(width).display();
             let sp = list.staff_space;
             let ctx = format!("{name} at {width}");
@@ -134,7 +135,8 @@ fn the_initial_clears_the_staves_and_notes_below_it() {
     };
     for (name, src) in scores() {
         let eng = parse(&src).score.engrave(metrics, &StyleOptions::default());
-        for width in [300.0, 500.0, 800.0, 1200.0] {
+        let phone = (33..=42).map(|spaces| spaces as f32 * neuma::LayoutOptions::default().scale);
+        for width in phone.chain([300.0, 500.0, 800.0, 1200.0]) {
             let list = eng.layout(width).display();
             let sp = list.staff_space;
             let Some(cap) = list.items.iter().find_map(|i| match i {
