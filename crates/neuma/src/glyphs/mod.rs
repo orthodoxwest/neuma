@@ -32,8 +32,12 @@ pub(crate) struct GlyphData {
 pub const UNITS_PER_SPACE: f32 = 100.0;
 
 impl GlyphId {
+    /// Number of id slots, including retired glyphs.
+    #[cfg(feature = "svg")]
+    pub(crate) const ID_COUNT: usize = table::INDEX.len();
+
     pub(crate) fn data(self) -> &'static GlyphData {
-        &table::TABLE[self as usize]
+        &table::TABLE[table::INDEX[self as usize] as usize]
     }
 
     /// The glyph's stable id across bindings.
@@ -42,7 +46,7 @@ impl GlyphId {
     }
 
     pub fn from_id(id: u16) -> Option<GlyphId> {
-        GlyphId::ALL.get(id as usize).copied()
+        GlyphId::ALL.get(*table::INDEX.get(id as usize)? as usize).copied()
     }
 
     /// Absolute M/L/C/Z path data in glyph units, origin at the note's anchor.
@@ -104,8 +108,7 @@ mod tests {
 
     #[test]
     fn ids_round_trip_and_paths_are_normalized() {
-        for (i, g) in GlyphId::ALL.iter().enumerate() {
-            assert_eq!(g.id() as usize, i);
+        for g in &GlyphId::ALL {
             assert_eq!(GlyphId::from_id(g.id()), Some(*g));
             let d = g.path();
             assert!(d.starts_with('M'), "{}", g.name());
@@ -116,7 +119,11 @@ mod tests {
             );
             assert_eq!(d.matches('M').count(), g.subpaths() as usize, "{}", g.name());
         }
-        assert!(GlyphId::from_id(GlyphId::ALL.len() as u16).is_none());
+        for id in [14, 15, 16, 17, 45, 46, 48, u16::MAX] {
+            assert!(glyph_outline(id).is_none());
+        }
+        assert_eq!(GlyphId::Flat.id(), 18);
+        assert_eq!(GlyphId::Virgula.id(), 47);
     }
 
     #[test]

@@ -242,7 +242,7 @@ pub struct Chant {
     /// What reading the score found (parse or psalm-setting diagnostics).
     read: Vec<Diagnostic>,
     /// What parsing the source kept, to parse the next edit of it around the edit; none for a
-    /// score built some other way.
+    /// score built some other way or before the first edit.
     parsed: Option<ParseMarks>,
     /// `read`, then the engraving's.
     diagnostics: Vec<Diagnostic>,
@@ -304,9 +304,8 @@ impl Chant {
     /// Parses and engraves `gabc` with `options`.
     #[must_use]
     pub fn with_options(gabc: &str, options: ChantOptions) -> Chant {
-        let mut chant = Chant::empty(options);
-        chant.update(gabc);
-        chant
+        let parsed = crate::parse(gabc);
+        Chant::from_score(parsed.score, gabc, parsed.diagnostics, options)
     }
 
     /// Engraves a score built some other way, such as a psalm set to a tone
@@ -317,29 +316,25 @@ impl Chant {
     /// scores with [`update_score`](Self::update_score) (as `neuma_tones::PsalmChant` does).
     #[must_use]
     pub fn from_score(score: Score, source: &str, diagnostics: Vec<Diagnostic>, options: ChantOptions) -> Chant {
-        let mut chant = Chant::empty(options);
-        chant.update_score(score, source, diagnostics);
-        chant
-    }
-
-    fn empty(options: ChantOptions) -> Chant {
-        Chant {
+        let mut chant = Chant {
             options,
-            source: String::new(),
-            utf16: Arc::default(),
+            source: source.to_owned(),
+            utf16: Arc::new(Utf16Index::new(source)),
             engraved: EngraveCache::default(),
-            read: Vec::new(),
+            read: diagnostics,
             parsed: None,
             diagnostics: Vec::new(),
             caches: Caches::default(),
             version: next_version(),
-        }
+        };
+        chant.engrave(score, None, false);
+        chant
     }
 
     /// Replaces the source with `gabc`, keeping the options, as an editor does on each
-    /// change. Only the syllables around the edit are engraved again, and the next layout
-    /// breaks again only the lines they are on. Layouts made before keep showing the old
-    /// score.
+    /// change. The first edit records checkpoints. Later edits engrave only the syllables
+    /// around the change, and the next layout breaks again only the lines they are on.
+    /// Layouts made before keep showing the old score.
     ///
     /// A layout still held shares the engraving, which the update must then copy up to the
     /// edit rather than change in place (what follows the edit, and every syllable's drawing,
@@ -361,7 +356,7 @@ impl Chant {
         {
             self.read = parsed.diagnostics;
             self.edit_source(gabc);
-            self.engrave(parsed.score, Some(diff));
+            self.engrave(parsed.score, Some(diff), true);
             self.version = next_version();
             return true;
         }
@@ -382,7 +377,7 @@ impl Chant {
         self.parsed = None;
         self.read = diagnostics;
         self.set_source(source);
-        self.engrave(score, None);
+        self.engrave(score, None, true);
         self.version = next_version();
         true
     }
@@ -413,8 +408,9 @@ impl Chant {
         if same {
             return false;
         }
+        let keep = self.engraved.has_checkpoints();
         if let Some(score) = self.engraved.take_score() {
-            self.engrave(score, None);
+            self.engrave(score, None, keep);
         }
         self.version = next_version();
         true
@@ -432,12 +428,12 @@ impl Chant {
         self.version
     }
 
-    fn engrave(&mut self, score: Score, diff: Option<Diff>) {
+    fn engrave(&mut self, score: Score, diff: Option<Diff>, keep: bool) {
         // Layouts in the memo share the old engraving; dropping them lets the cache take it
         // back without a copy.
         lock(&self.caches.recent).clear();
         let style = self.options.sanitized_style();
-        let engraving = self.engraved.engrave(score, self.options.measure(), &style, diff);
+        let engraving = self.engraved.engrave(score, self.options.measure(), &style, diff, keep);
         self.diagnostics.clear();
         self.diagnostics.extend(self.read.iter().cloned());
         self.diagnostics.extend(engraving.diagnostics.iter().cloned());
@@ -808,6 +804,18 @@ mod tests {
             let svg = |p: &SvgParts| p.lines.iter().map(|l| (l.top, l.svg.clone())).collect::<Vec<_>>();
             assert_eq!(svg(&next), svg(&want));
         }
+    }
+
+    #[test]
+    fn checkpoints_start_with_the_first_edit() {
+        let mut chant = Chant::new("(c4) a(g)");
+        assert!(chant.parsed.is_none() && !chant.engraved.has_checkpoints());
+        assert!(!chant.update("(c4) a(g)"));
+        assert!(chant.parsed.is_none() && !chant.engraved.has_checkpoints());
+        assert!(chant.update("(c4) a(h)"));
+        assert!(chant.parsed.is_some() && chant.engraved.has_checkpoints());
+        assert!(chant.update("(c4) a(i)"));
+        assert_eq!(chant.engraving(), Chant::new("(c4) a(i)").engraving());
     }
 
     #[test]

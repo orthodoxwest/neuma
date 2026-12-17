@@ -114,7 +114,37 @@ impl Layout {
     /// This layout as one SVG document.
     #[must_use]
     pub fn svg_with(&self, opts: &SvgOptions) -> String {
-        self.display().svg_with(opts)
+        let p = prefix(opts);
+        let (width, height) = self.size();
+        // A preview may include only a small part of a long score.
+        let notes = self
+            .lines
+            .last()
+            .and_then(|line| self.eng.segments[..=line.last].iter().rev().find(|s| !s.heads.is_empty()))
+            .map_or(0, |last| last.note_base as usize + last.heads.len());
+        let mut out = String::with_capacity(1024 + notes * 160);
+        write_head(&mut out, width, height, &self.eng.alt_text, &p, opts);
+        let head = out.len();
+        let mut items = Vec::new();
+        let mut used = Glyphs::default();
+        for line in &self.lines {
+            items.clear();
+            self.push_line(&mut items, line, 0.0);
+            used.add(&items);
+            write_items(&mut out, &items, &p, opts.ids);
+        }
+        items.clear();
+        self.push_initial(&mut items);
+        write_items(&mut out, &items, &p, opts.ids);
+        out.push_str("</svg>");
+        // Only now do we know which definitions belong before the first line.
+        if used.ids().next().is_some() {
+            let mut defs = String::from("<defs>");
+            write_defs(&mut defs, &used, self.scale / UNITS_PER_SPACE, &p);
+            defs.push_str("</defs>");
+            out.insert_str(head, &defs);
+        }
+        out
     }
 
     /// The SVG in parts, for an editor that patches its page rather than replacing it: each
@@ -364,7 +394,7 @@ fn hash_str(s: &str) -> u64 {
 
 /// A set of glyphs, by id.
 #[derive(Clone, Copy, Default)]
-struct Glyphs([u64; GlyphId::ALL.len().div_ceil(64)]);
+struct Glyphs([u64; GlyphId::ID_COUNT.div_ceil(64)]);
 
 impl Glyphs {
     /// Adds the glyphs `items` use.
@@ -394,10 +424,8 @@ impl Glyphs {
 
 /// A layout's SVG in parts (see [`Layout::svg_parts`]).
 ///
-/// Besides the strings, parts keep what each line was drawn from (a few numbers, and a share
-/// of the engraving's ink for its segments), so that [`Layout::svg_parts_reusing`] can tell
-/// which lines of the next layout draw the same without drawing them. That share keeps the
-/// ink of the chant's version they were written from: keep only the parts a page shows.
+/// Parts retain each line's shared layout shape and a few drawing parameters so that
+/// [`Layout::svg_parts_reusing`] can recognize unchanged lines without drawing them again.
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct SvgParts {
@@ -519,15 +547,15 @@ fn write_head(out: &mut String, width: f32, height: f32, alt_text: &str, p: &str
 }
 
 fn write_defs(out: &mut String, used: &Glyphs, scale: f32, p: &str) {
+    let mut scales = None;
     for id in used.ids() {
         if let Some(g) = GlyphId::from_id(id) {
-            let _ = write!(
-                out,
-                r#"<path id="{p}-s{}-g{id}" transform="scale({})" d="{}"/>"#,
-                scale_tag(scale),
-                format_scale(scale),
-                g.path()
-            );
+            let _ = write!(out, r#"<path id="{p}-s"#);
+            let tag = push_scale(out, scale, true, scales.map(|(tag, _)| tag));
+            let _ = write!(out, r#"-g{id}" transform="scale("#);
+            let value = push_scale(out, scale, false, scales.map(|(_, value)| value));
+            scales = Some((tag, value));
+            let _ = write!(out, r#")" d="{}"/>"#, g.path());
         }
     }
 }
@@ -567,7 +595,7 @@ impl DisplayList {
 /// attributes.
 fn write_items(out: &mut String, items: &[Item], p: &str, ids: bool) {
     // The scale's part of the glyph ids, for the last scale seen (a layout has one).
-    let mut tag: Option<(f32, String)> = None;
+    let mut tag = None;
     for item in items {
         match item {
             Item::Glyph {
@@ -579,14 +607,11 @@ fn write_items(out: &mut String, items: &[Item], p: &str, ids: bool) {
                 note,
                 through,
             } => {
-                let t = match &tag {
-                    Some((s, t)) if s == scale => t,
-                    _ => &tag.insert((*scale, scale_tag(*scale))).1,
-                };
                 out.push_str("<use href=\"#");
                 out.push_str(p);
                 out.push_str("-s");
-                out.push_str(t);
+                let previous = tag.filter(|(s, _)| s == scale).map(|(_, range)| range);
+                tag = Some((*scale, push_scale(out, *scale, true, previous)));
                 out.push_str("-g");
                 crate::decimal::push_u64(out, *glyph as u64);
                 out.push_str("\" x=\"");
@@ -654,41 +679,41 @@ fn write_items(out: &mut String, items: &[Item], p: &str, ids: bool) {
                 out.push('>');
                 for r in runs {
                     let st = r.style;
-                    let mut attrs = String::new();
+                    let rubric = st.rubric && *role != TextRole::Rubric;
+                    // The style block strokes these thin signs.
+                    let sign = r.text.contains(['℣', '℟', '\u{338}']);
+                    if !(st.italic || st.bold || st.small_caps || st.underline || rubric || sign) {
+                        escape(&r.text, out);
+                        continue;
+                    }
+                    out.push_str("<tspan");
                     if st.italic {
-                        attrs.push_str(r#" font-style="italic""#);
+                        out.push_str(r#" font-style="italic""#);
                     }
                     if st.bold {
-                        attrs.push_str(r#" font-weight="bold""#);
+                        out.push_str(r#" font-weight="bold""#);
                     }
                     if st.small_caps {
-                        attrs.push_str(r#" font-variant="small-caps""#);
+                        out.push_str(r#" font-variant="small-caps""#);
                     }
                     if st.underline {
-                        attrs.push_str(r#" text-decoration="underline""#);
+                        out.push_str(r#" text-decoration="underline""#);
                     }
-                    // ℣, ℟ and the slashed A are thin in text faces; GregorioTeX's are
-                    // heavier, so the style block strokes them.
-                    let sign = r.text.contains(['℣', '℟', '\u{338}']);
-                    match (st.rubric && *role != TextRole::Rubric, sign) {
+                    match (rubric, sign) {
                         (true, true) => {
-                            let _ = write!(attrs, r#" class="{p}-rubric {p}-sign""#);
+                            let _ = write!(out, r#" class="{p}-rubric {p}-sign""#);
                         }
                         (true, false) => {
-                            let _ = write!(attrs, r#" class="{p}-rubric""#);
+                            let _ = write!(out, r#" class="{p}-rubric""#);
                         }
                         (false, true) => {
-                            let _ = write!(attrs, r#" class="{p}-sign""#);
+                            let _ = write!(out, r#" class="{p}-sign""#);
                         }
                         (false, false) => {}
                     }
-                    if attrs.is_empty() {
-                        escape(&r.text, out);
-                    } else {
-                        let _ = write!(out, "<tspan{attrs}>");
-                        escape(&r.text, out);
-                        out.push_str("</tspan>");
-                    }
+                    out.push('>');
+                    escape(&r.text, out);
+                    out.push_str("</tspan>");
                 }
                 out.push_str("</text>");
             }
@@ -696,17 +721,20 @@ fn write_items(out: &mut String, items: &[Item], p: &str, ids: bool) {
     }
 }
 
-/// The scale as glyph ids carry it: the definition's scale with `_` for the point, so two
-/// scores on one page share a glyph's id only when they draw it alike.
-fn scale_tag(s: f32) -> String {
-    format_scale(s).replace('.', "_")
-}
-
-/// The glyph scale needs more precision than coordinates: four significant decimals.
-fn format_scale(s: f32) -> String {
-    let t = format!("{:.5}", s);
-    let t = t.trim_end_matches('0');
-    t.trim_end_matches('.').to_string()
+/// Write a scale once, then copy its bytes within the output. Glyph ids use an underscore
+/// for the decimal point so scores at different scales can share a page.
+fn push_scale(out: &mut String, scale: f32, tag: bool, previous: Option<(usize, usize)>) -> (usize, usize) {
+    if let Some((from, to)) = previous {
+        out.extend_from_within(from..to);
+        return (from, to);
+    }
+    let from = out.len();
+    let _ = write!(out, "{scale:.5}");
+    out.truncate(from + out[from..].trim_end_matches('0').trim_end_matches('.').len());
+    if tag && let Some(i) = out[from..].find('.') {
+        out.replace_range(from + i..from + i + 1, "_");
+    }
+    (from, out.len())
 }
 
 /// Closes the previous attribute and writes the role class.

@@ -812,6 +812,17 @@ impl PartialEq for Space {
     }
 }
 
+/// Width-independent, derived entirely from the engraving. Warming the cache does
+/// not change equality between engravings.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Fits(OnceLock<Arc<[Fit]>>);
+
+impl PartialEq for Fits {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// What the line breaker reads of a segment, so a line whose segments all read the same
 /// breaks the same way. Floats compare by their bits.
 #[derive(Clone, Copy, Debug)]
@@ -900,7 +911,7 @@ struct Span {
 #[derive(Clone, Debug)]
 struct BreakTable {
     key: Option<BreakKey>,
-    fits: Vec<Fit>,
+    fits: Arc<[Fit]>,
     /// By line start, then whether the line is indented for the initial.
     lines: Vec<[Option<Span>; 2]>,
     cands: Vec<Candidate>,
@@ -918,7 +929,7 @@ impl BreakTable {
     fn empty() -> BreakTable {
         BreakTable {
             key: None,
-            fits: Vec::new(),
+            fits: Arc::default(),
             lines: Vec::new(),
             cands: Vec::new(),
             best: Vec::new(),
@@ -939,7 +950,7 @@ impl BreakTable {
         self.lines = vec![[None, None]; n];
         if old.key == Some(key) {
             let m = old.fits.len();
-            let same_head = fits.iter().zip(&old.fits).take_while(|(a, b)| a == b).count();
+            let same_head = fits.iter().zip(old.fits.iter()).take_while(|(a, b)| a == b).count();
             let same_tail = fits.iter().rev().zip(old.fits.iter().rev()).take_while(|(a, b)| a == b).count();
             self.same_head = same_head;
             self.same_tail = same_tail.min(n).min(m);
@@ -983,7 +994,7 @@ impl BreakTable {
         }
         let reach = match reach {
             Some(r) => r,
-            None => eng.line_candidates(first, target, opts, &self.fits, &mut self.cands),
+            None => eng.line_candidates(first, target, opts, &self.fits, &mut |c| self.cands.push(c)),
         };
         let to = self.cands.len();
         let sp = Span {
@@ -1223,7 +1234,11 @@ impl Engraving {
     }
 
     /// The breaker's view of every segment.
-    fn fits(&self) -> Vec<Fit> {
+    fn fits(&self) -> Arc<[Fit]> {
+        Arc::clone(self.fits.0.get_or_init(|| self.compute_fits()))
+    }
+
+    fn compute_fits(&self) -> Arc<[Fit]> {
         let n = self.segments.len();
         let bar_first = self.bar_first();
         self.closings()
@@ -1445,8 +1460,8 @@ impl Engraving {
 
     /// The breaks a line starting at segment `first` may take in a column `target` wide: for
     /// each, the segment it ends after, the line's demerits and the break's own, in the order
-    /// the breaker tries them. Pushed onto `out`; returns the last segment it looked at.
-    fn line_candidates(&self, first: usize, target: f32, opts: &LayoutOptions, fits: &[Fit], out: &mut Vec<Candidate>) -> usize {
+    /// the breaker tries them. Passed to `emit`; returns the last segment it looked at.
+    fn line_candidates(&self, first: usize, target: f32, opts: &LayoutOptions, fits: &[Fit], emit: &mut dyn FnMut(Candidate)) -> usize {
         let n = self.segments.len();
         let start = fits[first].start;
         // Packs the line one segment at a time, as `trial` does, so each candidate costs
@@ -1543,7 +1558,7 @@ impl Engraving {
                     let b = f64::from(badness);
                     let d = (10.0 + b) * (10.0 + b) + LINE_PENALTY + TOO_LOOSE * (b - f64::from(TOLERANCE)).max(0.0);
                     // A syllable's end is a better break than a cut inside its melisma.
-                    out.push(Candidate {
+                    emit(Candidate {
                         end: (end - first) as u32,
                         demerits: d,
                         break_cost,
@@ -1812,28 +1827,58 @@ impl Engraving {
                 .is_some_and(|l| l.last + 1 < self.segments.len() && !self.phrase_end(l.last))
         {
             let floor = init.annotations.iter().map(|a| a.1).fold(0.0f32, f32::max);
-            let columns: Vec<f32> = [0.9, 0.8, 0.7, MIN_FIT_COLUMN]
-                .iter()
-                .map(|share| placed.column * share)
-                .filter(|&c| c >= floor && c < placed.column)
-                .collect();
-            // The tries are set apart from `cache`, which keeps the score's own breaks for the
-            // next layout; the narrowest goes first, so a phrase that fits at none costs one.
-            let fits = |column: f32| {
+            let columns = [0.9, 0.8, 0.7, MIN_FIT_COLUMN].map(|share| placed.column * share);
+            let mut columns = columns.into_iter().filter(|&c| c >= floor && c < placed.column);
+            let target = (usable_width(width) / opts.sanitized().scale).min(MAX_WIDTH);
+            let fits = |&column: &f32| self.first_phrase_fits(target, init.before + column + INITIAL_GAP, opts);
+            // As before, don't narrow at all if even the smallest initial fails.
+            if let Some(narrowest) = columns.next_back().filter(fits) {
+                let column = columns.find(fits).unwrap_or(narrowest);
                 let mut once = LayoutCache {
                     once: true,
                     ..LayoutCache::default()
                 };
-                let tried = self.lay_out(width, opts, Some(-column), &mut once);
-                tried.lines.first().is_some_and(|l| self.phrase_end(l.last)).then_some(tried)
-            };
-            if let Some(&narrowest) = columns.last()
-                && let Some(narrow) = fits(narrowest)
-            {
-                return columns[..columns.len() - 1].iter().find_map(|&c| fits(c)).unwrap_or(narrow);
+                return self.lay_out(width, opts, Some(-column), &mut once);
             }
         }
         layout
+    }
+
+    /// Try a one-line initial without setting any lines. If the first line can't reach a
+    /// phrase end, the trial stops there. Reaching one isn't sufficient: e.g. a second
+    /// bar immediately after it can make breaking there more expensive than splitting
+    /// the phrase. In that case follow the same costs and tie order as `break_lines`,
+    /// only until every remaining path agrees on whether line one ends a phrase.
+    fn first_phrase_fits(&self, target: f32, indent: f32, opts: &LayoutOptions) -> bool {
+        let fits = self.fits();
+        // Cheapest path to each reachable segment and whether it kept the first phrase.
+        let mut best = vec![Some((0.0, false))];
+        let mut pending = [1usize, 0];
+        for first in 0..fits.len() {
+            let Some((base, whole)) = best[first] else { continue };
+            pending[usize::from(whole)] -= 1;
+            let width = if first == 0 { target - indent } else { target };
+            self.line_candidates(first, width, opts, &fits, &mut |c| {
+                let end = first + c.end as usize;
+                let total = base + c.demerits + f64::from(c.break_cost);
+                if best.len() <= end + 1 {
+                    best.resize(end + 2, None);
+                }
+                if let Some((old, kept)) = best[end + 1] {
+                    if total >= old {
+                        return;
+                    }
+                    pending[usize::from(kept)] -= 1;
+                }
+                let kept = if first == 0 { self.phrase_end(end) } else { whole };
+                best[end + 1] = Some((total, kept));
+                pending[usize::from(kept)] += 1;
+            });
+            if pending[0] == 0 || pending[1] == 0 {
+                return pending[1] != 0;
+            }
+        }
+        false
     }
 
     /// The optimal-fit breaks: the first and last segment of each line, from the cheapest
@@ -1861,19 +1906,25 @@ impl Engraving {
                 let next = (j + 1).min(indented);
                 let indented_line = j < indented;
                 let line_target = if indented_line { target - indent } else { target };
-                let sp = table.candidates(self, first, indented_line, line_target, opts);
-                if (sp.reach as usize) + 1 < same {
-                    continue;
-                }
-                for c in &table.cands[sp.from as usize..sp.to as usize] {
-                    let total = base + c.demerits + f64::from(c.break_cost);
+                let mut consider = |c: Candidate| {
                     let end = first + c.end as usize;
                     if end + 1 < same {
-                        continue;
+                        return;
                     }
+                    let total = base + c.demerits + f64::from(c.break_cost);
                     let row = &mut best[(end + 1) * w + next];
                     if row.is_none_or(|(b, _, _)| total < b) {
                         *row = Some((total, first as u32, j as u32));
+                    }
+                };
+                if table.lines.is_empty() {
+                    self.line_candidates(first, line_target, opts, &table.fits, &mut consider);
+                } else {
+                    let sp = table.candidates(self, first, indented_line, line_target, opts);
+                    if (sp.reach as usize) + 1 >= same {
+                        for &c in &table.cands[sp.from as usize..sp.to as usize] {
+                            consider(c);
+                        }
                     }
                 }
             }
@@ -1893,8 +1944,10 @@ impl Engraving {
             j = pj;
         }
         ranges.reverse();
-        table.best = best;
-        table.width = w;
+        if !table.lines.is_empty() {
+            table.best = best;
+            table.width = w;
+        }
         ranges
     }
 
@@ -1972,8 +2025,17 @@ impl Engraving {
             phrase_lines: self.phrase_lines,
             last_line: opts.last_line,
         };
-        let mut table = cache.take(&key);
-        table.refit(self, key);
+        let mut table = if cache.once {
+            // No next layout will read this table. Stream candidates straight into best.
+            BreakTable {
+                fits: self.fits(),
+                ..BreakTable::empty()
+            }
+        } else {
+            let mut table = cache.take(&key);
+            table.refit(self, key);
+            table
+        };
         let ranges = self.break_lines(&mut table, indented, indent, target, opts);
 
         let size = self.lyric_size;
@@ -2131,7 +2193,9 @@ impl Engraving {
             let ragged = self.ragged(last, opts);
             rights.push(if ragged { natural } else { target.max(natural) });
         }
-        cache.put(table);
+        if !cache.once {
+            cache.put(table);
+        }
         let max_width = rights.iter().fold(0.0f32, |a, &b| a.max(b));
         Layout::new(Arc::clone(self), lines, initial, target.max(max_width), height, scale)
     }
@@ -2663,6 +2727,35 @@ mod tests {
             "{fitted:?} against {stretched:?}"
         );
         assert!(fitted[0] > natural(stretched[0]) + 0.5, "the short line is stretched too");
+    }
+
+    #[test]
+    fn resizes_share_fits_without_changing_the_engraving() {
+        let score = parse("(c4) Ky(g)ri(h)e(i) (::)").score;
+        let eng = score.engrave(&ApproxMeasure, &StyleOptions::default());
+        let cold = eng.as_ref().clone();
+        let _ = eng.layout(60.0);
+        let first = eng.fits();
+        let _ = eng.layout(600.0);
+        assert!(Arc::ptr_eq(&first, &eng.fits()));
+        assert_eq!(*eng, cold);
+    }
+
+    #[test]
+    fn first_phrase_trials_agree_with_full_breaking() {
+        let style = StyleOptions::default().with_phrase_lines(true);
+        let opts = LayoutOptions::default();
+        for bars in ["(;)", "(;) (,)", "(;) (;)", "(;) (:) (,)"] {
+            let src = format!("(c4) O(g) Christ(h) Re(g)deem(h)er(g) of(h) us(g) all,(h) {bars} Pro(g)tect(h) thy(g) ser(h)vants(g) (::)");
+            let eng = parse(&src).score.engrave(&ApproxMeasure, &style);
+            let init = eng.initial.as_ref().unwrap();
+            for width in (180..310).map(|i| i as f32) {
+                let column = init.column() * MIN_FIT_COLUMN;
+                let fits = eng.first_phrase_fits(width / opts.scale, init.before + column + INITIAL_GAP, &opts);
+                let narrow = eng.lay_out(width, &opts, Some(-column), &mut LayoutCache::default());
+                assert_eq!(eng.phrase_end(narrow.lines[0].last), fits, "{src} {width}");
+            }
+        }
     }
 
     #[test]

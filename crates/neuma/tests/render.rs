@@ -1222,6 +1222,7 @@ fn svg_parts_draw_what_the_svg_draws() {
         let eng = parse(&src).score.engrave(&ApproxMeasure, &StyleOptions::default());
         let layout = eng.layout(500.0);
         let whole = layout.svg();
+        assert_eq!(whole, layout.display().svg(), "{name}");
         let parts = layout.svg_parts();
         let joined = parts.to_svg();
         assert_eq!(parts.lines.len(), layout.line_count(), "{name}");
