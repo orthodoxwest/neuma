@@ -10,11 +10,10 @@
 //! indices and source offsets shifted, rather than engraved again.
 
 use super::{Engraving, Pass, Resume, Segment, StyleOptions};
-use crate::diag::Diagnostic;
 use crate::gabc::Diff;
-use crate::score::{Clef, Figure, Lyric, Score, Syllable};
+use crate::score::{Figure, Score, Syllable};
+use crate::shift::{Shift, same_moved};
 use crate::text::TextMeasure;
-use crate::vowel::VowelRules;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -34,13 +33,12 @@ struct Kept {
     score: Score,
     /// Shared with the layouts made from it; taken back without a copy once none is alive.
     engraving: Arc<Engraving>,
-    /// The state before each syllable, and after the last.
+    /// The state before each syllable and after the last. Empty until the first edit.
     marks: Vec<Resume>,
-    style: StyleOptions,
+    style: Option<StyleOptions>,
     /// The measure's hyphen, word space, ascent and descent: a check that it is the same one.
     metrics: [u32; 4],
-    rules: VowelRules,
-    first_lyric: Option<(usize, Lyric)>,
+    first_lyric: Option<usize>,
 }
 
 impl EngraveCache {
@@ -55,6 +53,10 @@ impl EngraveCache {
         self.last.as_mut().map(|k| &mut k.score)
     }
 
+    pub(crate) fn has_checkpoints(&self) -> bool {
+        self.last.as_ref().is_some_and(|k| !k.marks.is_empty())
+    }
+
     /// Takes the last score back, forgetting its engraving.
     pub(crate) fn take_score(&mut self) -> Option<Score> {
         self.last.take().map(|k| k.score)
@@ -67,19 +69,25 @@ impl EngraveCache {
     /// Engraves `score` as [`Score::engrave`] does, reusing the last engraving where the score
     /// is unchanged, and keeps both for next time. `diff`, when given, says which syllables
     /// are unchanged (and the last score's may have been taken, see [`Self::score_mut`]);
-    /// otherwise the scores are compared.
-    pub(crate) fn engrave(&mut self, score: Score, measure: &dyn TextMeasure, style: &StyleOptions, diff: Option<Diff>) -> &Arc<Engraving> {
-        let mut pass = score.pass(measure, style, true);
+    /// otherwise the scores are compared. Only record checkpoints when `keep` is set.
+    pub(crate) fn engrave(
+        &mut self,
+        score: Score,
+        measure: &dyn TextMeasure,
+        style: &StyleOptions,
+        diff: Option<Diff>,
+        keep: bool,
+    ) -> &Arc<Engraving> {
+        let mut pass = score.pass(measure, style, keep);
         let metrics = [pass.hyphen, pass.word_space, pass.ascent, pass.descent].map(f32::to_bits);
-        let first_lyric = pass.first_lyric.clone();
-        let rules = pass.e.rules.clone();
+        let first_lyric = pass.first_lyric.as_ref().map(|f| f.0);
         // The header reaches the syllables only through the vowel rules, and the initial only
         // through its own syllable; the rest of either is put together afresh at the end.
         let old = self.last.take().filter(|k| {
-            k.style == *style
+            keep && k.style.as_ref() == Some(style)
                 && k.metrics == metrics
-                && k.rules == pass.e.rules
-                && k.first_lyric.as_ref().map(|f| f.0) == first_lyric.as_ref().map(|f| f.0)
+                && k.score.header.get("language") == score.header.get("language")
+                && k.first_lyric == first_lyric
                 && k.engraving.initial.as_ref().map(|i| i.syllable) == pass.initial.as_ref().map(|i| i.syllable)
                 && k.marks
                     .first()
@@ -98,78 +106,12 @@ impl EngraveCache {
             score,
             engraving: Arc::new(engraving),
             marks: marks.unwrap_or_default(),
-            style: style.clone(),
+            style: keep.then(|| style.clone()),
             metrics,
-            rules,
             first_lyric,
         });
         &kept.engraving
     }
-}
-
-/// Moves a source offset of the old score to the new one: offsets in the unchanged end move
-/// by what the edit added or removed, those before it stay.
-#[derive(Clone, Copy)]
-struct Shift {
-    /// Where the unchanged end starts in the old source.
-    cut: usize,
-    by: isize,
-}
-
-impl Shift {
-    fn span(self, r: &Range<usize>) -> Range<usize> {
-        if r.start >= self.cut {
-            r.start.wrapping_add_signed(self.by)..r.end.wrapping_add_signed(self.by)
-        } else {
-            r.clone()
-        }
-    }
-
-    fn clef(self, c: &Clef) -> Clef {
-        Clef {
-            span: self.span(&c.span),
-            ..c.clone()
-        }
-    }
-
-    fn diagnostic(self, mut d: Diagnostic) -> Diagnostic {
-        d.span = self.span(&d.span);
-        if let Some(f) = &mut d.fix {
-            f.span = self.span(&f.span);
-        }
-        d
-    }
-}
-
-/// Whether `new` is `old` moved `by` bytes in the source.
-fn same_moved(old: &Syllable, new: &Syllable, by: isize) -> bool {
-    let mv = |r: &Range<usize>| r.start.wrapping_add_signed(by)..r.end.wrapping_add_signed(by);
-    old.word_start == new.word_start
-        && old.no_break_before == new.no_break_before
-        && old.no_break_within == new.no_break_within
-        && old.euouae == new.euouae
-        && mv(&old.span) == new.span
-        && old.text == new.text
-        && old.notation.len() == new.notation.len()
-        && old.notation.iter().zip(&new.notation).all(|(a, b)| match (a, b) {
-            (Figure::Clef(a), Figure::Clef(b)) => a.kind == b.kind && a.line == b.line && a.flat == b.flat && mv(&a.span) == b.span,
-            (Figure::Note(a), Figure::Note(b)) => {
-                let mut a = a.clone();
-                a.span = mv(&a.span);
-                a == *b
-            }
-            (Figure::Alteration(a), Figure::Alteration(b)) => {
-                let mut a = a.clone();
-                a.span = mv(&a.span);
-                a == *b
-            }
-            (Figure::Bar(a), Figure::Bar(b)) => a.kind == b.kind && a.high == b.high && mv(&a.span) == b.span,
-            (Figure::Break(a), Figure::Break(b)) => a.justify == b.justify && a.custos == b.custos && mv(&a.span) == b.span,
-            (Figure::Custos { position: p, span: s }, Figure::Custos { position: q, span: t }) => p == q && mv(s) == *t,
-            (Figure::Space(a), Figure::Space(b)) => a == b,
-            (Figure::NoCustos, Figure::NoCustos) => true,
-            _ => false,
-        })
 }
 
 fn has_note(s: &Syllable) -> bool {
@@ -296,7 +238,7 @@ fn resume(pass: &mut Pass, score: &Score, old: Kept, diff: Option<Diff>) {
     p.syllable_spans = syllable_spans;
     p.syllable_word = syllable_word;
     p.marks = Some(old_marks);
-    restore(p, &at, Shift { cut: usize::MAX, by: 0 }, 0);
+    restore(p, &at, Shift::engraved(usize::MAX, 0), 0);
 
     // Offsets from the unchanged end on move; an empty span at 0, which stands for none,
     // can't be told from one there, so an end starting at 0 is engraved again.
@@ -306,7 +248,7 @@ fn resume(pass: &mut Pass, score: &Score, old: Kept, diff: Option<Diff>) {
         0
     };
     let tail = if cut > 0 { tail } else { 0 };
-    let shift = Shift { cut, by };
+    let shift = Shift::engraved(cut, by);
     for i in start..=n {
         // Inside the unchanged end, the old engraving holds from where the state matches.
         if tail > 0 && i >= n - tail {
@@ -441,9 +383,9 @@ fn same_state(now: &Resume, was: &Resume, shift: Shift) -> bool {
 /// Sets the state carried between syllables from an old mark.
 fn restore(p: &mut Pass, r: &Resume, shift: Shift, d_word: isize) {
     p.word = add(r.word, d_word);
-    p.e.clef = shift.clef(&r.clef);
+    p.e.pitch.clef = shift.clef(&r.clef);
     p.e.initial_clef = r.initial_clef.as_ref().map(|c| shift.clef(c));
-    p.e.alteration = r.alteration.clone();
+    p.e.pitch.alteration = r.alteration.clone();
     p.pending_break = r.pending_break;
     p.nocustos = r.nocustos;
     p.warned_face = r.warned_face;

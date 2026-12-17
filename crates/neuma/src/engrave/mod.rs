@@ -515,6 +515,7 @@ impl InitialBox {
 /// A score engraved independently of width. Lay it out with [`Engraving::layout`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Engraving {
+    pub(crate) fits: crate::layout::Fits,
     pub(crate) segments: Vec<Segment>,
     pub(crate) initial: Option<InitialBox>,
     pub(crate) clef: Clef,
@@ -762,15 +763,14 @@ struct Run {
 
 struct Engraver<'a> {
     style: &'a StyleOptions,
-    rules: VowelRules,
+    rules: &'a VowelRules,
     sink: Sink,
     segments: Vec<Segment>,
     notes: Vec<NoteInfo>,
-    clef: Clef,
+    pitch: PitchState,
     initial_clef: Option<Clef>,
     pauses: Vec<(u32, PauseKind)>,
     pause_segments: Vec<usize>,
-    alteration: Vec<(StaffPosition, i8)>,
     /// Positions of every note in source order, for automatic custodes.
     note_positions: Vec<StaffPosition>,
 }
@@ -819,29 +819,33 @@ impl Open {
     }
 }
 
+/// Split contiguous notes and distribute any double mora in both the drawing and timing.
+pub(crate) fn split_run(notes: &mut [Note], infos: &mut [NoteInfo]) -> Vec<neume::Split> {
+    let splits = neume::split(notes);
+    // A double mora after a neume ending on two pitches (`hg..`) is one mora for each of
+    // its last two notes, as Gregorio reads it: a dot after the neume at each note's height.
+    for s in &splits {
+        if s.end - s.start >= 2 {
+            let (a, b) = (s.end - 2, s.end - 1);
+            if notes[b].morae == 2 && notes[a].morae == 0 && notes[a].position != notes[b].position {
+                notes[a].morae = 1;
+                notes[b].morae = 1;
+                for k in [a, b] {
+                    infos[k].morae = 1;
+                }
+            }
+        }
+    }
+    splits
+}
+
 impl Engraver<'_> {
     fn flush(&mut self, run: &mut Run, open: &mut Open, syllable: u32) {
         if run.notes.is_empty() {
             return;
         }
         let next_note = self.note_positions.get(*run.ids.last().unwrap_or(&0) as usize + 1).copied();
-        let splits = neume::split(&mut run.notes);
-        // A double mora after a neume ending on two pitches (`hg..`) is one mora for each of
-        // its last two notes, as Gregorio reads it: a dot after the neume at each note's height.
-        for s in &splits {
-            if s.end - s.start >= 2 {
-                let (a, b) = (s.end - 2, s.end - 1);
-                if run.notes[b].morae == 2 && run.notes[a].morae == 0 && run.notes[a].position != run.notes[b].position {
-                    run.notes[a].morae = 1;
-                    run.notes[b].morae = 1;
-                    for k in [a, b] {
-                        if let Some(info) = self.notes.get_mut(run.ids[k] as usize) {
-                            info.morae = 1;
-                        }
-                    }
-                }
-            }
-        }
+        let splits = split_run(&mut run.notes, &mut self.notes[run.ids[0] as usize..]);
         let mut x = open.advance(SYLLABLE_GAP);
         // The ink boxes (right, top, bottom) of the last neume's morae, which hang past its
         // last note into the gap after it.
@@ -969,7 +973,7 @@ impl Engraver<'_> {
             note_base,
             bar_base,
             after: Break::Allowed,
-            clef: self.clef.clone(),
+            clef: self.pitch.clef.clone(),
             suppress_custos: false,
             body: Arc::new(SegmentInk {
                 first,
@@ -989,8 +993,62 @@ impl Engraver<'_> {
         });
         Some(self.segments.len() - 1)
     }
+}
 
-    fn alteration_of(&self, position: StaffPosition, clef: &Clef) -> i8 {
+/// Pitch information needed by both engraving and a library summary.
+pub(crate) struct PitchState {
+    clef: Clef,
+    alteration: Vec<(StaffPosition, i8)>,
+    scope: AlterationScope,
+}
+
+impl PitchState {
+    pub(crate) fn new(scope: AlterationScope) -> Self {
+        Self {
+            clef: DEFAULT_CLEF,
+            alteration: Vec::new(),
+            scope,
+        }
+    }
+
+    pub(crate) fn set_clef(&mut self, clef: &Clef) {
+        self.alteration.clear();
+        self.clef = clef.clone();
+    }
+
+    pub(crate) fn note(&mut self, syllable: u32, n: &Note) -> NoteInfo {
+        let alteration = self.alteration_of(n.position);
+        if self.scope == AlterationScope::Note {
+            self.alteration.retain(|(p, _)| *p != n.position);
+        }
+        NoteInfo {
+            syllable,
+            position: n.position,
+            shape: n.shape,
+            liquescent: n.is_liquescent(),
+            morae: n.morae,
+            episema: n.episema.is_some(),
+            span: n.span.clone(),
+            clef: self.clef.clone(),
+            alteration,
+            vowel: None,
+        }
+    }
+
+    /// Apply an accidental and say whether it changed the pitch.
+    pub(crate) fn alter(&mut self, a: &crate::score::Alteration) -> bool {
+        let delta = match a.kind {
+            AlterationKind::Flat => -1,
+            AlterationKind::Natural => 0,
+            AlterationKind::Sharp => 1,
+        };
+        let changed = self.alteration_of(a.position) != delta;
+        self.alteration.push((a.position, delta));
+        changed
+    }
+
+    fn alteration_of(&self, position: StaffPosition) -> i8 {
+        let clef = &self.clef;
         if let Some((_, a)) = self.alteration.iter().rev().find(|(p, _)| *p == position) {
             return *a;
         }
@@ -1007,8 +1065,8 @@ impl Engraver<'_> {
         0
     }
 
-    fn reset_alterations(&mut self, word: bool, bar: bool) {
-        let clear = match self.style.alterations {
+    pub(crate) fn reset_alterations(&mut self, word: bool, bar: bool) {
+        let clear = match self.scope {
             AlterationScope::Line => false,
             AlterationScope::Word => word,
             AlterationScope::Bar => bar,
@@ -1017,6 +1075,29 @@ impl Engraver<'_> {
         if clear {
             self.alteration.clear();
         }
+    }
+}
+
+/// Psalm marks follow the syllable's notes but precede its trailing bars.
+pub(crate) fn add_psalm_marks(
+    text: &str,
+    end: u32,
+    before: usize,
+    pauses: &mut Vec<(u32, PauseKind)>,
+    mut segments: Option<&mut Vec<usize>>,
+) {
+    let mut at = before + pauses[before..].partition_point(|p| p.0 < end);
+    for c in text.chars() {
+        let kind = match c {
+            '*' => PauseKind::Mediant,
+            '†' => PauseKind::Flex,
+            _ => continue,
+        };
+        pauses.insert(at, (end, kind));
+        if let Some(segments) = &mut segments {
+            segments.insert(at, usize::MAX);
+        }
+        at += 1;
     }
 }
 
@@ -1034,27 +1115,22 @@ impl Score {
 
     /// Sets up engraving: the vowel rules, the text metrics and the initial.
     fn pass<'a>(&self, measure: &'a dyn TextMeasure, style: &'a StyleOptions, marks: bool) -> Pass<'a> {
-        let rules = style
-            .vowels
-            .clone()
-            .or_else(|| self.header.get("language").and_then(VowelRules::builtin))
-            .unwrap_or_else(VowelRules::latin);
+        let language = self.header.get("language");
+        let rules = style.vowels.as_ref().or_else(|| language.and_then(VowelRules::builtin_ref));
         let mut e = Engraver {
             style,
-            rules,
+            rules: rules.unwrap_or_else(|| VowelRules::builtin_ref("la").unwrap()),
             sink: Sink::default(),
             segments: Vec::new(),
             notes: Vec::new(),
-            clef: DEFAULT_CLEF,
+            pitch: PitchState::new(style.alterations),
             initial_clef: None,
             pauses: Vec::new(),
             pause_segments: Vec::new(),
-            alteration: Vec::new(),
             note_positions: Vec::new(),
         };
-        if let Some(lang) = self.header.get("language")
-            && style.vowels.is_none()
-            && VowelRules::builtin(lang).is_none()
+        if let Some(lang) = language
+            && rules.is_none()
         {
             e.sink.info(
                 self.header.span("language").unwrap_or(0..0),
@@ -1221,9 +1297,9 @@ impl Pass<'_> {
             alt_text: self.alt_text.len(),
             word: self.word,
             alt_empty: self.alt_text.is_empty(),
-            clef: self.e.clef.clone(),
+            clef: self.e.pitch.clef.clone(),
             initial_clef: self.e.initial_clef.clone(),
-            alteration: self.e.alteration.clone(),
+            alteration: self.e.pitch.alteration.clone(),
             pending_break: self.pending_break,
             nocustos: self.nocustos,
             warned_face: self.warned_face,
@@ -1251,7 +1327,7 @@ impl Pass<'_> {
         }
         self.syllable_text.push(plain.into());
         self.syllable_spans.push(syl.span.clone());
-        self.e.reset_alterations(syl.word_start, false);
+        self.e.pitch.reset_alterations(syl.word_start, false);
         let pauses_before = self.e.pauses.len();
         // This syllable's notes are the ones pushed from here on.
         let notes_from = self.e.notes.len();
@@ -1277,22 +1353,7 @@ impl Pass<'_> {
             match f {
                 Figure::Note(n) => {
                     let id = self.e.notes.len() as u32;
-                    let alteration = self.e.alteration_of(n.position, &self.e.clef);
-                    self.e.notes.push(NoteInfo {
-                        syllable: si,
-                        position: n.position,
-                        shape: n.shape,
-                        liquescent: n.liquescent != crate::score::Liquescent::None,
-                        morae: n.morae,
-                        episema: n.episema.is_some(),
-                        span: n.span.clone(),
-                        clef: self.e.clef.clone(),
-                        alteration,
-                        vowel: None,
-                    });
-                    if self.e.style.alterations == AlterationScope::Note {
-                        self.e.alteration.retain(|(p, _)| *p != n.position);
-                    }
+                    self.e.notes.push(self.e.pitch.note(si, n));
                     run.notes.push(n.clone());
                     run.ids.push(id);
                     notes_before += 1;
@@ -1320,8 +1381,7 @@ impl Pass<'_> {
                 }
                 Figure::Clef(c) => {
                     self.e.flush(&mut run, &mut open, si);
-                    self.e.alteration.clear();
-                    self.e.clef = c.clone();
+                    self.e.pitch.set_clef(c);
                     if self.e.initial_clef.is_none() && self.e.segments.is_empty() && only_clef {
                         self.e.initial_clef = Some(c.clone());
                         continue;
@@ -1337,14 +1397,8 @@ impl Pass<'_> {
                 }
                 Figure::Alteration(a) => {
                     self.e.flush(&mut run, &mut open, si);
-                    let delta = match a.kind {
-                        AlterationKind::Flat => -1,
-                        AlterationKind::Natural => 0,
-                        AlterationKind::Sharp => 1,
-                    };
-                    let in_force = self.e.alteration_of(a.position, &self.e.clef);
-                    self.e.alteration.push((a.position, delta));
-                    if a.soft && in_force == delta {
+                    let changed = self.e.pitch.alter(a);
+                    if a.soft && !changed {
                         continue;
                     }
                     let glyph = match a.kind {
@@ -1360,7 +1414,7 @@ impl Pass<'_> {
                 }
                 Figure::Bar(b) => {
                     self.e.flush(&mut run, &mut open, si);
-                    self.e.reset_alterations(false, true);
+                    self.e.pitch.reset_alterations(false, true);
                     // GregorioTeX reads past a custos or a clef to the bar, and so does this.
                     if open.pieces.iter().all(|p| matches!(p.role, Ink::Custos | Ink::Clef)) {
                         open.starts_with_bar = true;
@@ -1426,28 +1480,15 @@ impl Pass<'_> {
                 Figure::NoCustos => self.nocustos = true,
             }
         }
-        // The psalm marks pause after this syllable's notes, ahead of a bar written after
-        // them, since the text marks the end of the half-verse.
-        let end = self.e.notes.len() as u32;
-        let mut at = self
-            .e
-            .pauses
-            .iter()
-            .rposition(|p| p.0 < end)
-            .map_or(0, |i| i + 1)
-            .max(pauses_before);
-        for c in self.syllable_text.last().map_or("", |t| &**t).chars() {
-            let kind = match c {
-                '*' => PauseKind::Mediant,
-                '†' => PauseKind::Flex,
-                _ => continue,
-            };
-            self.e.pauses.insert(at, (end, kind));
-            self.e.pause_segments.insert(at, usize::MAX);
-            at += 1;
-        }
+        add_psalm_marks(
+            &self.syllable_text[si as usize],
+            self.e.notes.len() as u32,
+            pauses_before,
+            &mut self.e.pauses,
+            Some(&mut self.e.pause_segments),
+        );
         self.e.flush(&mut run, &mut open, si);
-        if only_clef && self.e.initial_clef.as_ref().is_some_and(|c| *c == self.e.clef) && self.e.segments.is_empty() {
+        if only_clef && self.e.initial_clef.as_ref().is_some_and(|c| *c == self.e.pitch.clef) && self.e.segments.is_empty() {
             return;
         }
         if let Some(k) = self.e.close(open, si, first_seg, syl.word_start, space_before) {
@@ -1664,6 +1705,7 @@ impl Pass<'_> {
             next_note[k] = e.segments[k + 1].first_note.or(next_note[k + 1]);
         }
         let engraving = Engraving {
+            fits: Default::default(),
             inkless_from,
             next_note,
             segments: e.segments,

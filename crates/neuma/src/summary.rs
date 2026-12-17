@@ -1,11 +1,9 @@
 //! A score's library entry: its descriptive headers, typed, and what can be read off its
 //! notes without laying it out, so a library can list and search many scores cheaply.
 
-use crate::engrave::{Engraving, Initial, StyleOptions, strip_tex};
+use crate::engrave::{Engraving, NoteInfo, PitchState, add_psalm_marks, strip_tex};
 use crate::notes::{PauseKind, Weights, pitch, timed_pauses};
-use crate::score::BarKind;
-use crate::score::Header;
-use crate::text::ApproxMeasure;
+use crate::score::{BarKind, Figure, Header, Score};
 
 /// What a library shows and searches by. Header fields are as written, with TeX markup
 /// removed; a field the source leaves out or empty is `None`.
@@ -328,26 +326,43 @@ impl Engraving {
     /// keeps it for you).
     #[must_use]
     pub fn summary(&self, header: &Header) -> Summary {
-        // Text, word by word. A syllable's text can hold spaces of its own (`℟ Ecce`).
-        let mut word_texts: Vec<String> = Vec::new();
-        let mut syllables = 0;
-        let mut word_of_syllable = Vec::with_capacity(self.syllable_text.len());
-        let mut last_word = None;
+        let mut words = Words::default();
         for (si, plain) in self.syllable_text.iter().enumerate() {
-            let word = self.syllable_word.get(si).copied().unwrap_or(0);
-            // Psalm marks (`*`, `†`) and other signs set as text aren't words.
-            if plain.chars().any(char::is_alphanumeric) {
-                if last_word != Some(word) {
-                    word_texts.push(String::new());
-                    last_word = Some(word);
-                }
-                if let Some(w) = word_texts.last_mut() {
-                    w.push_str(plain);
-                }
-                syllables += 1;
-            }
-            word_of_syllable.push(word_texts.len());
+            words.push(self.syllable_word.get(si).copied().unwrap_or(0), plain);
         }
+        words.finish(header, &self.notes, &self.pauses)
+    }
+}
+
+#[derive(Default)]
+struct Words {
+    texts: Vec<String>,
+    syllables: u32,
+    word_of_syllable: Vec<usize>,
+    last_word: Option<u32>,
+}
+
+impl Words {
+    fn push(&mut self, word: u32, plain: &str) {
+        // Psalm marks and other signs set as text aren't words.
+        if plain.chars().any(char::is_alphanumeric) {
+            if self.last_word != Some(word) {
+                self.texts.push(String::new());
+                self.last_word = Some(word);
+            }
+            self.texts.last_mut().unwrap().push_str(plain);
+            self.syllables += 1;
+        }
+        self.word_of_syllable.push(self.texts.len());
+    }
+
+    fn finish(self, header: &Header, notes: &[NoteInfo], pauses: &[(u32, PauseKind)]) -> Summary {
+        let Self {
+            texts: mut word_texts,
+            syllables,
+            word_of_syllable,
+            ..
+        } = self;
         let words = word_texts.len();
 
         // The opening word is often in capitals for the initial (`PUER`, `CHristus`). This
@@ -366,22 +381,26 @@ impl Engraving {
 
         // The incipit runs to the first bar after its second word (an intonation's `*` or a
         // virgula is too early), within the word cap.
-        let bar_words = self
-            .pauses
+        let bar_words = pauses
             .iter()
             .filter(|&&(_, kind)| matches!(kind, PauseKind::Bar(b) if b != BarKind::Virgula && b != BarKind::Minimis))
             .filter_map(|&(before, _)| before.checked_sub(1))
-            .filter_map(|n| self.notes.get(n as usize))
+            .filter_map(|n| notes.get(n as usize))
             .map(|n| word_of_syllable.get(n.syllable as usize).copied().unwrap_or(0))
             .find(|&w| w >= 2.min(words));
         let take = bar_words.unwrap_or(words).min(INCIPIT_WORDS);
         let incipit = word_texts[..take].join(" ");
 
-        let pitches: Vec<i32> = self.notes.iter().map(|n| pitch(n).1).collect();
-        let (lowest, highest) = (pitches.iter().min().copied(), pitches.iter().max().copied());
         let weights = Weights::default();
-        let duration = self.notes.iter().map(|n| weights.of_note(n)).sum::<f32>()
-            + timed_pauses(&self.pauses, &weights).iter().map(|p| p.duration).sum::<f32>();
+        let (mut lowest, mut highest, mut final_pitch) = (None, None, None);
+        for note in notes {
+            let p = pitch(note).1;
+            lowest = Some(lowest.map_or(p, |lo: i32| lo.min(p)));
+            highest = Some(highest.map_or(p, |hi: i32| hi.max(p)));
+            final_pitch = Some(p);
+        }
+        let duration =
+            notes.iter().map(|n| weights.of_note(n)).sum::<f32>() + timed_pauses(pauses, &weights).iter().map(|p| p.duration).sum::<f32>();
 
         let office_part = field(header, "office-part");
         let name = field(header, "name");
@@ -415,8 +434,8 @@ impl Engraving {
             text,
             lowest,
             highest,
-            final_pitch: pitches.last().copied(),
-            notes: self.notes.len() as u32,
+            final_pitch,
+            notes: notes.len() as u32,
             syllables,
             words: words as u32,
             duration,
@@ -427,14 +446,106 @@ impl Engraving {
 /// Parses `gabc` and summarizes it, without measuring text or laying it out.
 #[must_use]
 pub fn summarize(gabc: &str) -> Summary {
-    let parsed = crate::parse(gabc);
-    let style = StyleOptions::default().with_initial(Initial::None).with_annotation(false);
-    parsed.score.engrave(&ApproxMeasure, &style).summary(&parsed.score.header)
+    let score = crate::parse(gabc).score;
+    let reading = Reading::of(&score);
+    reading.words.finish(&score.header, &reading.notes, &reading.pauses)
+}
+
+/// Just the text and musical events, without shaping lyrics or drawing neumes.
+#[derive(Default)]
+struct Reading {
+    words: Words,
+    notes: Vec<NoteInfo>,
+    pauses: Vec<(u32, PauseKind)>,
+}
+
+impl Reading {
+    fn of(score: &Score) -> Self {
+        let mut reading = Self::default();
+        let mut pitch = PitchState::new(crate::AlterationScope::default());
+        let mut word = 0;
+        for (si, syl) in score.syllables.iter().enumerate() {
+            if syl.word_start && si > 0 {
+                word += 1;
+            }
+            let plain = syl.text.plain();
+            reading.words.push(word, &plain);
+            pitch.reset_alterations(syl.word_start, false);
+            let before = reading.pauses.len();
+            let start = reading.notes.len();
+            let mut double_mora = false;
+            for figure in &syl.notation {
+                match figure {
+                    Figure::Note(n) => {
+                        double_mora |= n.morae == 2;
+                        reading.notes.push(pitch.note(si as u32, n));
+                    }
+                    Figure::Clef(c) => pitch.set_clef(c),
+                    Figure::Alteration(a) => {
+                        pitch.alter(a);
+                    }
+                    Figure::Bar(b) => {
+                        pitch.reset_alterations(false, true);
+                        reading.pauses.push((reading.notes.len() as u32, PauseKind::Bar(b.kind)));
+                    }
+                    Figure::Space(_) | Figure::Custos { .. } | Figure::Break(_) | Figure::NoCustos => {}
+                }
+            }
+            // Only a double mora needs neume boundaries. NoCustos leaves a run open.
+            if double_mora {
+                let mut from = start;
+                for run in syl.notation.split(|f| !matches!(f, Figure::Note(_) | Figure::NoCustos)) {
+                    let notes = run.iter().filter_map(|f| if let Figure::Note(n) = f { Some(n) } else { None });
+                    if notes.clone().any(|n| n.morae == 2) {
+                        let mut run: Vec<_> = notes.cloned().collect();
+                        crate::engrave::split_run(&mut run, &mut reading.notes[from..]);
+                        from += run.len();
+                    } else {
+                        from += notes.count();
+                    }
+                }
+            }
+            add_psalm_marks(&plain, reading.notes.len() as u32, before, &mut reading.pauses, None);
+        }
+        reading
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ApproxMeasure, StyleOptions};
+
+    #[test]
+    fn direct_reading_matches_engraving() {
+        let check = |src: &str| {
+            let score = crate::parse(src).score;
+            let reading = Reading::of(&score);
+            let eng = score.engrave(&ApproxMeasure, &StyleOptions::default());
+            assert_eq!(reading.pauses, eng.pauses);
+            assert_eq!(reading.notes.len(), eng.notes.len());
+            for (note, engraved) in reading.notes.iter().zip(&eng.notes) {
+                assert_eq!(pitch(note), pitch(engraved));
+                assert_eq!(
+                    *note,
+                    NoteInfo {
+                        vowel: None,
+                        ..engraved.clone()
+                    }
+                );
+            }
+            assert_eq!(summarize(src), eng.summary(&score.header));
+        };
+        check("(cb4) A(ixii)men(i,i) *†(i;:) (f3) B(gygg.) C(g_) (::)");
+        for dir in ["tests/corpus", "tests/golden", "../../examples/compline"] {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_some_and(|ext| ext == "gabc") {
+                    check(&std::fs::read_to_string(path).unwrap());
+                }
+            }
+        }
+    }
 
     const PUER: &str = "name: Puer natus est;\noffice-part: Introitus;\nmode: 7;\noccasion: In Nativitate Domini;\n\
         annotation: Intr.;\n%%\n(c3) PU(g)er(gh) na(h)tus(hi) est(h.) (,) no(h)bis(g) (;) et(h) fí(ji)li(h)us(h) (::)";
@@ -597,6 +708,7 @@ mod tests {
     #[test]
     fn empty_and_textless_scores() {
         let s = summarize("");
+        assert_eq!(s.duration, 0.0);
         assert_eq!((s.notes, s.words, s.lowest, s.highest, s.final_pitch), (0, 0, None, None, None));
         assert!(s.incipit.is_empty() && s.text.is_empty());
         let s = summarize("%%\n(c4) (g) (h) (::)");

@@ -7,7 +7,7 @@
 //! `left + origin_x`.
 
 use super::{Ink, Mark, Piece};
-use crate::glyphs::{Align, GlyphId as G};
+use crate::glyphs::{Align, GlyphId as G, UNITS_PER_SPACE};
 use crate::score::{Liquescent, Note, NoteShape, Placement, StaffPosition};
 
 /// Weight of stems, connecting lines and bars.
@@ -84,8 +84,6 @@ pub(crate) enum Kind {
     PorrectusFlexus,
     PesQuassus,
     PesSubpunctis,
-    Salicus,
-    SalicusFlexus,
     Scandicus,
     ScandicusFlexus,
     Torculus,
@@ -130,7 +128,7 @@ fn odd(p: i8) -> bool {
 fn ictus_above(kind: Kind, notes: &[Note], k: usize) -> bool {
     let top = match kind {
         Kind::Podatus | Kind::PesQuassus | Kind::PesSubpunctis => 1,
-        Kind::Porrectus | Kind::PorrectusFlexus | Kind::Salicus | Kind::SalicusFlexus => 2,
+        Kind::Porrectus | Kind::PorrectusFlexus => 2,
         Kind::TorculusResupinus | Kind::TorculusResupinusFlexus => 3,
         // A scandicus ending on a virga is a pes and the virga beside it.
         Kind::Scandicus if notes.get(2).is_some_and(virga) => return k == 1 || k == 2,
@@ -152,8 +150,6 @@ enum St {
     Climacus,
     Porrectus,
     PesSubpunctis,
-    Salicus,
-    SalicusFlexus,
     Scandicus,
     ScandicusFlexus,
     Virga,
@@ -176,8 +172,6 @@ impl St {
             St::Climacus => Kind::Climacus,
             St::Porrectus => Kind::Porrectus,
             St::PesSubpunctis => Kind::PesSubpunctis,
-            St::Salicus => Kind::Salicus,
-            St::SalicusFlexus => Kind::SalicusFlexus,
             St::Scandicus => Kind::Scandicus,
             St::ScandicusFlexus => Kind::ScandicusFlexus,
             St::Virga => Kind::Virga,
@@ -283,7 +277,7 @@ impl Splitter<'_> {
                 } else if up {
                     St::Podatus
                 } else if down {
-                    if inclinatum(&cur) { St::Climacus } else { St::Clivis }
+                    St::Clivis
                 } else if prev.morae == 0 {
                     St::Distropha
                 } else {
@@ -312,7 +306,7 @@ impl Splitter<'_> {
             }
             St::Podatus => {
                 if up && (plain(&cur) || virga(&cur)) {
-                    if oriscus(&prev) { St::Salicus } else { St::Scandicus }
+                    St::Scandicus
                 } else if down && inclinatum(&cur) {
                     St::PesSubpunctis
                 } else if down && plain(&cur) {
@@ -351,14 +345,6 @@ impl Splitter<'_> {
                     self.create(Kind::PesSubpunctis, false, true)
                 }
             }
-            St::Salicus => {
-                if down {
-                    St::SalicusFlexus
-                } else {
-                    self.create(Kind::Salicus, false, true)
-                }
-            }
-            St::SalicusFlexus => self.create(Kind::SalicusFlexus, false, true),
             St::Scandicus => {
                 if virga(&prev) && inclinatum(&cur) && down {
                     // A pes followed by a climacus, not a scandicus.
@@ -653,7 +639,7 @@ impl Builder {
 
     fn place(&mut self, i: usize, note: &Note, glyph: G, x: f32) {
         let y = -(note.position as f32);
-        let top = y - glyph.data().origin_y / 100.0;
+        let top = y - glyph.data().origin_y / UNITS_PER_SPACE;
         self.pieces.push(Piece {
             mark: Mark::Glyph {
                 glyph,
@@ -1076,38 +1062,6 @@ pub(crate) fn build(kind: Kind, notes: &[Note], next_position: Option<i8>, note_
         Kind::PesSubpunctis => {
             b.podatus(0, &n[0], 1, &n[1]).advance(PES_SUBPUNCTIS_GAP).inclinata(2, &n[2..]);
         }
-        Kind::Salicus | Kind::SalicusFlexus => {
-            b.note_at(0, &n[0], G::PunctumQuadratum, true);
-            if n[1].shape != NoteShape::OriscusScapus {
-                b.advance(INTRA);
-            }
-            b.note_at(1, &n[1], G::OriscusAsc, true);
-            if kind == Kind::Salicus {
-                let third = &n[2];
-                match third.liquescent {
-                    Liquescent::Deminutus => {
-                        b.note_at(2, third, G::TerminatingAscLiquescent, true);
-                    }
-                    Liquescent::Augmented => {
-                        b.note_at(2, third, G::PunctumQuadratumAscLiquescent, true);
-                    }
-                    Liquescent::Diminished => {
-                        b.note_at(2, third, G::PunctumQuadratumDesLiquescent, true);
-                    }
-                    Liquescent::None => {
-                        b.virga_at(2, third);
-                    }
-                }
-            } else {
-                let fourth = &n[3];
-                let tg = if small(fourth) {
-                    G::PunctumQuadratumDesLiquescent
-                } else {
-                    G::PunctumQuadratum
-                };
-                b.note_at(2, &n[2], tg, true).note_at(3, fourth, final_down(fourth), true);
-            }
-        }
         Kind::Scandicus => {
             if virga(&n[2]) {
                 b.podatus(0, &n[0], 1, &n[1]).virga_at(2, &n[2]);
@@ -1259,16 +1213,6 @@ pub(crate) fn episema_placements(kind: Kind, n: &[Note]) -> Vec<Placement> {
             top = clivis(&mut out, 3, 4) || top;
             set(&mut out, 2, if top { Above } else { Below });
             clivis(&mut out, 1, 0);
-        }
-        Kind::Salicus => {
-            for i in 0..n.len() {
-                set(&mut out, i, Below);
-            }
-        }
-        Kind::SalicusFlexus => {
-            let top = clivis(&mut out, 2, 3);
-            set(&mut out, 1, if top { Above } else { Below });
-            set(&mut out, 0, if top { Above } else { Below });
         }
         Kind::Scandicus => {
             if virga(&n[2]) {

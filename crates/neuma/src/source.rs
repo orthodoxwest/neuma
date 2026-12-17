@@ -68,7 +68,7 @@ impl Element {
 /// Every note, bar and syllable of a layout with its source span: what [`Layout::note_at`],
 /// [`Layout::source_at`] and [`Layout::elements_at`] search. Get it with
 /// [`Layout::source_map`].
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default)]
 #[non_exhaustive]
 pub struct SourceMap {
     /// By note id; notes on lines a `max_lines` layout leaves out are missing.
@@ -82,6 +82,33 @@ pub struct SourceMap {
     pub lines: Vec<LineBox>,
     /// One staff space in output units.
     pub staff_space: f32,
+    // A hand-built score can have arbitrary spans. The initial's extra box can also
+    // be out of line order when the syllable it belongs to spans multiple lines.
+    by_span: bool,
+    by_line: bool,
+}
+
+// Lookup hints are independent of the public map's contents.
+impl PartialEq for SourceMap {
+    fn eq(&self, other: &Self) -> bool {
+        self.notes == other.notes
+            && self.bars == other.bars
+            && self.syllables == other.syllables
+            && self.lines == other.lines
+            && self.staff_space == other.staff_space
+    }
+}
+
+impl std::fmt::Debug for SourceMap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SourceMap")
+            .field("notes", &self.notes)
+            .field("bars", &self.bars)
+            .field("syllables", &self.syllables)
+            .field("lines", &self.lines)
+            .field("staff_space", &self.staff_space)
+            .finish()
+    }
 }
 
 impl SourceMap {
@@ -90,11 +117,13 @@ impl SourceMap {
     /// outside every line.
     #[must_use]
     pub fn note_at(&self, x: f32, y: f32) -> Option<crate::NoteRef> {
-        if let Some(n) = self.notes.iter().find(|n| n.contains(x, y, 0.0)) {
+        let line = self.line_at(y);
+        let notes = self.line_slice(&self.notes, line);
+        if let Some(n) = notes.iter().find(|n| n.contains(x, y, 0.0)) {
             return Some(n.index);
         }
-        let line = self.line_at(y)?;
-        self.notes
+        let line = line?;
+        notes
             .iter()
             .filter(|n| n.line == line)
             .min_by(|a, b| (a.cx - x).abs().total_cmp(&(b.cx - x).abs()))
@@ -107,17 +136,20 @@ impl SourceMap {
     /// every line.
     #[must_use]
     pub fn source_at(&self, x: f32, y: f32) -> Option<&Element> {
-        if let Some(n) = self.notes.iter().find(|n| n.contains(x, y, 0.0)) {
+        let line = self.line_at(y);
+        let notes = self.line_slice(&self.notes, line);
+        if let Some(n) = notes.iter().find(|n| n.contains(x, y, 0.0)) {
             return Some(n);
         }
         let pad = self.staff_space / 2.0;
-        if let Some(b) = self.bars.iter().find(|b| b.contains(x, y, pad)) {
+        if let Some(b) = self.line_slice(&self.bars, line).iter().find(|b| b.contains(x, y, pad)) {
             return Some(b);
         }
-        let line = self.line_at(y)?;
+        let syllables = self.line_slice(&self.syllables, line);
+        let line = line?;
         // Lyrics can overhang their neighbours' boxes; the nearest center wins.
         let center = |e: &&Element| (e.x + e.w / 2.0 - x).abs();
-        let on_line = || self.syllables.iter().filter(|s| s.line == line);
+        let on_line = || syllables.iter().filter(|s| s.line == line);
         if let Some(s) = on_line()
             .filter(|s| s.contains(x, y, 0.0))
             .min_by(|a, b| center(a).total_cmp(&center(b)))
@@ -128,7 +160,23 @@ impl SourceMap {
     }
 
     fn line_at(&self, y: f32) -> Option<u32> {
-        Some(self.lines.iter().position(|l| y >= l.top && y <= l.bottom)? as u32)
+        if !self.by_line {
+            return self.lines.iter().position(|l| y >= l.top && y <= l.bottom).map(|i| i as u32);
+        }
+        let i = self.lines.partition_point(|l| l.bottom < y);
+        (self.lines.get(i)?.top <= y).then_some(i as u32)
+    }
+
+    // Search in source order within the line. Boxes can overlap, and centres need
+    // not increase (e.g. stacked notes), so searching by x would change ties.
+    fn line_slice<'a>(&self, list: &'a [Element], line: Option<u32>) -> &'a [Element] {
+        if !self.by_line {
+            return list;
+        }
+        let Some(line) = line else { return &[] };
+        let start = list.partition_point(|e| e.line < line);
+        let rest = &list[start..];
+        &rest[..rest.partition_point(|e| e.line == line)]
     }
 
     /// What to highlight for a caret at byte `offset`: the note and the bar whose span holds
@@ -139,24 +187,25 @@ impl SourceMap {
     #[must_use]
     pub fn elements_at(&self, offset: usize) -> Vec<&Element> {
         let mut out = Vec::new();
-        for list in [&self.notes, &self.bars] {
+        for list in [&self.notes, &self.bars, &self.syllables] {
+            // Keep both edges inclusive for the fallback just after a span, and
+            // keep all copies of a shared span or a syllable split across lines.
+            let mut list = list.as_slice();
+            if self.by_span {
+                list = &list[list.partition_point(|e| e.span.end < offset)..];
+                list = &list[..list.partition_point(|e| e.span.start <= offset)];
+            }
             let hit = list
                 .iter()
-                .find(|e| e.span.start <= offset && offset < e.span.end)
+                .find(|e| e.span.contains(&offset))
                 .or_else(|| list.iter().rfind(|e| !e.span.is_empty() && e.span.end == offset));
             if let Some(hit) = hit {
-                out.extend(list.iter().filter(|e| e.span == hit.span));
+                if hit.kind == ElementKind::Syllable {
+                    out.extend(list.iter().filter(|e| e.index == hit.index));
+                } else {
+                    out.extend(list.iter().filter(|e| e.span == hit.span));
+                }
             }
-        }
-        let holds = |e: &&Element| e.span.start <= offset && offset < e.span.end;
-        let index = self
-            .syllables
-            .iter()
-            .find(holds)
-            .or_else(|| self.syllables.iter().rfind(|e| !e.span.is_empty() && e.span.end == offset))
-            .map(|e| e.index);
-        if let Some(i) = index {
-            out.extend(self.syllables.iter().filter(|e| e.index == i));
         }
         out
     }
@@ -217,6 +266,8 @@ impl Layout {
             syllables: Vec::with_capacity(eng.syllable_spans.len() + self.lines.len() + 1),
             lines: Vec::with_capacity(self.lines.len()),
             staff_space: s,
+            by_line: true,
+            by_span: true,
         };
         for (li, line) in self.lines.iter().enumerate() {
             let li = li as u32;
@@ -319,7 +370,18 @@ impl Layout {
             if !list.is_sorted_by_key(|e| e.index) {
                 list.sort_by_key(|e| e.index);
             }
+            map.by_span &= list
+                .windows(2)
+                .all(|p| p[0].span.start <= p[1].span.start && p[0].span.end <= p[1].span.end);
+            map.by_line &= list.is_sorted_by_key(|e| e.line);
         }
+        // A direct box hit precedes the line lookup in the unindexed search. Only
+        // narrow it when each note and bar belongs to exactly one disjoint line.
+        map.by_line &= map.lines.windows(2).all(|p| p[0].bottom < p[1].top)
+            && map.notes.iter().chain(&map.bars).all(|e| {
+                let l = &map.lines[e.line as usize];
+                l.top <= e.y && e.y + e.h <= l.bottom
+            });
         map
     }
 }
@@ -479,6 +541,29 @@ mod tests {
         let style = StyleOptions::default().with_initial(Initial::None);
         let eng = parse(src).score.engrave(&ApproxMeasure, &style);
         eng.layout(600.0).source_map().clone()
+    }
+
+    #[test]
+    fn indexed_hits_keep_source_order_and_ties() {
+        let src = format!("(c4) Ky(gvv)ri(hgh) (,) e({}) lé(gh)i(h)son(g) (::)", "g/h/".repeat(16));
+        let layout = crate::Chant::new(&src).layout(125.0);
+        let map = layout.source_map();
+        assert!(map.by_line && map.by_span && map.lines.len() > 2);
+        let mut linear = map.clone();
+        linear.by_line = false;
+        linear.by_span = false;
+        for offset in 0..=src.len() + 1 {
+            assert_eq!(map.elements_at(offset), linear.elements_at(offset));
+        }
+        for e in map.notes.iter().chain(&map.bars).chain(&map.syllables) {
+            let line = &map.lines[e.line as usize];
+            for y in [e.y, e.y + e.h, e.y + e.h / 2.0, line.top, line.bottom, line.bottom + 0.1] {
+                for x in [e.x, e.cx, e.x + e.w, -10.0, 200.0] {
+                    assert_eq!(map.note_at(x, y), linear.note_at(x, y));
+                    assert_eq!(map.source_at(x, y), linear.source_at(x, y));
+                }
+            }
+        }
     }
 
     #[test]

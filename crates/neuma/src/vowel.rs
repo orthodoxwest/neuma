@@ -25,19 +25,22 @@ impl VowelRules {
     /// The shipped rules for `language` (a code or alias, as in the `language:` header), or
     /// `None` if neuma has none. Callers fall back to Latin, as Gregorio does.
     pub fn builtin(language: &str) -> Option<VowelRules> {
+        Self::builtin_ref(language).cloned()
+    }
+
+    pub(crate) fn builtin_ref(language: &str) -> Option<&'static VowelRules> {
+        use std::sync::OnceLock;
+        static LA: OnceLock<VowelRules> = OnceLock::new();
+        static EN: OnceLock<VowelRules> = OnceLock::new();
         let language = language.split('-').next()?;
-        // Read once per language: every score without its own rules engraves with these.
-        static READ: std::sync::Mutex<Vec<(String, Option<VowelRules>)>> = std::sync::Mutex::new(Vec::new());
-        let mut read = READ.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((_, rules)) = read.iter().find(|(l, _)| l.eq_ignore_ascii_case(language)) {
-            return rules.clone();
+        let matches = |aliases: &[&str]| aliases.iter().any(|a| language.eq_ignore_ascii_case(a));
+        if matches(&["la", "lat", "latin"]) {
+            Some(LA.get_or_init(|| Self::parse(LATIN, "la").expect("built-in Latin rules")))
+        } else if matches(&["en", "eng", "english"]) {
+            Some(EN.get_or_init(|| Self::parse(ENGLISH, "en").expect("built-in English rules")))
+        } else {
+            None
         }
-        let language = language.to_ascii_lowercase();
-        let rules = [LATIN, ENGLISH].iter().find_map(|f| VowelRules::parse(f, &language));
-        if read.len() < 16 {
-            read.push((language, rules.clone()));
-        }
-        rules
     }
 
     /// The Latin rules, which a score whose language neuma has no rules for is centered by.

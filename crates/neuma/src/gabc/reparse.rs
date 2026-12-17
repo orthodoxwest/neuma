@@ -11,11 +11,10 @@
 //!
 //! [`parse`]: super::parse
 
-use std::ops::Range;
-
 use super::{BodyMark, BodyState, ParseMarks, Parsed, check_fixes, end_body, find_separator, finish, parse_header, read_body};
-use crate::diag::{Diagnostic, Sink};
+use crate::diag::Sink;
 use crate::score::{Figure, Score, Syllable};
+use crate::shift::{Shift, same_moved};
 
 /// Which syllables an edit left as they were: the first `head`, and the last `tail`, moved
 /// `by` bytes; the old score had `old_len`.
@@ -27,30 +26,7 @@ pub(crate) struct Diff {
     pub by: isize,
 }
 
-/// Moves source offsets of the old source to the new one: from `cut` on, by `by`.
-#[derive(Clone, Copy)]
-struct Shift {
-    cut: usize,
-    by: isize,
-}
-
 impl Shift {
-    fn at(self, p: usize) -> usize {
-        if p >= self.cut { p.wrapping_add_signed(self.by) } else { p }
-    }
-
-    fn span(self, r: &Range<usize>) -> Range<usize> {
-        self.at(r.start)..self.at(r.end)
-    }
-
-    fn diagnostic(self, mut d: Diagnostic) -> Diagnostic {
-        d.span = self.span(&d.span);
-        if let Some(f) = &mut d.fix {
-            f.span = self.span(&f.span);
-        }
-        d
-    }
-
     fn state(self, s: &BodyState) -> BodyState {
         let mut s = s.clone();
         self.move_state(&mut s);
@@ -80,13 +56,6 @@ impl Shift {
             }
         }
     }
-}
-
-/// Whether `new` reads as `old` moved by `shift`.
-fn same_moved(old: &Syllable, new: &Syllable, shift: Shift) -> bool {
-    let mut old = old.clone();
-    shift.syllable(&mut old);
-    old == *new
 }
 
 pub(crate) fn common_prefix(a: &[u8], b: &[u8]) -> usize {
@@ -136,7 +105,7 @@ pub(crate) fn reparse(old_src: &str, old: &mut Score, keep: &mut ParseMarks, src
     let suffix = common_suffix(a, b, a.len().min(b.len()) - prefix);
     let (cut_old, cut_new) = (a.len() - suffix, b.len() - suffix);
     let by = b.len() as isize - a.len() as isize;
-    let shift = Shift { cut: cut_old, by };
+    let shift = Shift::parsed(cut_old, by);
     if prefix < body_start {
         // An edit of the header alone: the body reads as it did, moved.
         return (cut_old <= body_start && after == body_start.wrapping_add_signed(by) && src[..after].ends_with('\n'))
@@ -226,12 +195,11 @@ pub(crate) fn reparse(old_src: &str, old: &mut Score, keep: &mut ParseMarks, src
     let same_head = fresh.iter().zip(replaced).take_while(|(a, b)| a == b).count();
     let moved_tail = m - old_from;
     // As the engraving moves an unchanged end: every offset by the same amount.
-    let all = Shift { cut: 0, by };
     let same_tail = fresh[same_head..]
         .iter()
         .rev()
         .zip(replaced[same_head.min(replaced.len())..].iter().rev())
-        .take_while(|(a, b)| same_moved(b, a, all))
+        .take_while(|(a, b)| same_moved(b, a, by))
         .count();
     let n = m - (old_from - head) + fresh.len();
     let mut diff = Diff {

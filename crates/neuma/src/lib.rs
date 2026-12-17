@@ -192,6 +192,7 @@ mod layout;
 pub mod metrics;
 mod notes;
 pub mod score;
+mod shift;
 mod source;
 mod summary;
 #[cfg(feature = "svg")]
