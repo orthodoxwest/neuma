@@ -19,6 +19,7 @@ keywords = ["gabc", "gregorian", "chant", "music-notation", "engraving"]
 neuma = { path = "crates/neuma", version = "0.1.0", default-features = false }
 neuma-tones = { path = "crates/neuma-tones", version = "0.1.0", default-features = false }
 rustybuzz = "0.20"
+serde_json = "1"
 sha2 = "0.10"
 uniffi = "0.33"
 

@@ -4,6 +4,7 @@
 //! features renderers use for lyrics (`font-variant-ligatures: none`, kerning on), and writes
 //! a neuma metrics table.
 
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use neuma::metrics::{FaceMetrics, MetricsTable};
@@ -12,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 /// Characters to record advances for, when the font has them.
 fn coverage() -> impl Iterator<Item = char> {
-    let ranges: [(u32, u32); 8] = [
+    let ranges = [
         (0x20, 0x7E),
         (0xA0, 0x24F),
         (0x300, 0x36F),
@@ -21,9 +22,14 @@ fn coverage() -> impl Iterator<Item = char> {
         (0x1F00, 0x1FFF),
         (0x1E00, 0x1EFF),
         (0x2010, 0x205E),
+        (0x2070, 0x209F),
         (0x2100, 0x2135),
+        (0x2190, 0x2195),
     ];
-    ranges.into_iter().flat_map(|(a, b)| (a..=b).filter_map(char::from_u32))
+    ranges
+        .into_iter()
+        .flat_map(|(a, b)| (a..=b).filter_map(char::from_u32))
+        .chain(['−', '✝', '✠'])
 }
 
 /// Characters to measure kerning between: letters, digits and punctuation common in lyrics.
@@ -60,10 +66,10 @@ fn shape(face: &rustybuzz::Face, text: &str, feats: &[Feature]) -> i32 {
     out.glyph_positions().iter().map(|p| p.x_advance).sum()
 }
 
-fn build_face(path: &str, italic: bool, bold: bool) -> Result<FaceMetrics, String> {
-    let data = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+fn build_face(path: &Path, italic: bool, bold: bool) -> Result<FaceMetrics, String> {
+    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let hash: [u8; 32] = Sha256::digest(&data).into();
-    let face = rustybuzz::Face::from_slice(&data, 0).ok_or_else(|| format!("{path}: not a font"))?;
+    let face = rustybuzz::Face::from_slice(&data, 0).ok_or_else(|| format!("{}: not a font", path.display()))?;
     let upem = face.units_per_em() as f32;
     let ascent = face.ascender() as f32 / upem;
     let descent = -(face.descender() as f32) / upem;
@@ -104,53 +110,89 @@ fn build_face(path: &str, italic: bool, bold: bool) -> Result<FaceMetrics, Strin
             }
         }
     }
-    eprintln!("{path}: {pairs} kerning pairs");
+    eprintln!("{}: {pairs} kerning pairs", path.display());
     Ok(out)
 }
 
+const USAGE: &str = "usage: neuma-metrics [--regular FILE] [--italic FILE] [--bold FILE] [--bold-italic FILE] -o OUT.nmet
+       neuma-metrics --help | --version
+
+Supply at least one OpenType or TrueType font, at most one per face.";
+
+fn usage_error(message: &str) -> ExitCode {
+    eprintln!("neuma-metrics: {message}\n{USAGE}");
+    ExitCode::from(2)
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut faces = Vec::new();
-    let mut out_path = None;
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        let style = match a.as_str() {
+    let mut fonts: Vec<((bool, bool), PathBuf)> = Vec::new();
+    let mut out_path: Option<PathBuf> = None;
+    let mut args = std::env::args_os().skip(1);
+    while let Some(arg) = args.next() {
+        let Some(flag) = arg.to_str() else {
+            return usage_error(&format!("unknown option `{}`", arg.to_string_lossy()));
+        };
+        let style = match flag {
+            "--help" | "-h" => {
+                println!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            "--version" | "-V" => {
+                println!("neuma-metrics {}", env!("CARGO_PKG_VERSION"));
+                return ExitCode::SUCCESS;
+            }
             "--regular" => Some((false, false)),
             "--italic" => Some((true, false)),
             "--bold" => Some((false, true)),
             "--bold-italic" => Some((true, true)),
-            "-o" => {
-                out_path = it.next().cloned();
-                None
-            }
-            _ => {
-                eprintln!("usage: neuma-metrics --regular R.otf [--italic I.otf] [--bold B.otf] [--bold-italic BI.otf] -o OUT");
-                return ExitCode::from(2);
-            }
+            "-o" => None,
+            _ => return usage_error(&format!("unknown option `{flag}`")),
         };
-        if let Some((italic, bold)) = style {
-            let Some(path) = it.next() else {
-                eprintln!("neuma-metrics: {a} needs a font path");
-                return ExitCode::from(2);
-            };
-            match build_face(path, italic, bold) {
-                Ok(f) => faces.push(f),
-                Err(e) => {
-                    eprintln!("neuma-metrics: {e}");
-                    return ExitCode::FAILURE;
-                }
+        let Some(path) = args
+            .next()
+            .filter(|p| !p.to_str().is_some_and(|s| s.starts_with('-')))
+            .map(PathBuf::from)
+        else {
+            return usage_error(&format!("{flag} needs a path"));
+        };
+        if let Some(style) = style {
+            if fonts.iter().any(|(s, _)| *s == style) {
+                return usage_error(&format!("duplicate {flag}"));
             }
+            fonts.push((style, path));
+        } else if out_path.replace(path).is_some() {
+            return usage_error("duplicate -o");
         }
     }
     let Some(out_path) = out_path else {
-        eprintln!("neuma-metrics: -o OUT is required");
-        return ExitCode::from(2);
+        return usage_error("-o OUT is required");
     };
+    if fonts.is_empty() {
+        return usage_error("at least one font is required");
+    }
+    // Validate all arguments before reading or shaping any font.
+    let mut faces = Vec::new();
+    for ((italic, bold), path) in fonts {
+        match build_face(&path, italic, bold) {
+            Ok(f) => faces.push(f),
+            Err(e) => {
+                eprintln!("neuma-metrics: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     let bytes = MetricsTable { faces }.to_bytes();
     if let Err(e) = std::fs::write(&out_path, &bytes) {
-        eprintln!("neuma-metrics: {out_path}: {e}");
+        eprintln!("neuma-metrics: {}: {e}", out_path.display());
         return ExitCode::FAILURE;
     }
-    eprintln!("wrote {out_path} ({} bytes)", bytes.len());
+    eprintln!("wrote {} ({} bytes)", out_path.display(), bytes.len());
     ExitCode::SUCCESS
+}
+
+#[test]
+fn office_signs_are_requested_even_when_the_local_font_lacks_them() {
+    for c in ['✠', '✝', '−', '⁰', '₉', '←', '↕'] {
+        assert!(coverage().any(|ch| ch == c), "{c}");
+    }
 }

@@ -51,3 +51,42 @@ fn google_table_matches_chromium() {
         assert!((got - em).abs() < 0.001, "{word}: {got} vs {em}");
     }
 }
+
+#[test]
+fn garamond_12_extended_lyrics_and_signs() {
+    assert_eq!(&TABLE[..6], b"NMET\x02\x00");
+    let t = MetricsTable::from_bytes(TABLE).unwrap();
+    for (text, regular, italic) in [
+        ("Ź", 0.603, 0.636),
+        ("Ḁ", 0.692, 0.772),
+        ("Ω", 0.830, 0.770),
+        ("ἀ", 0.502, 0.562),
+        ("Ж", 0.958, 0.948),
+        ("⁴", 0.300, 0.278),
+        ("←", 1.000, 1.000),
+        ("↕", 0.438, 0.438),
+        ("−", 0.600, 0.600),
+        ("†", 0.440, 0.407),
+    ] {
+        assert_eq!(t.advance(text, TextStyle::REGULAR), regular, "{text}");
+        assert_eq!(
+            t.advance(
+                text,
+                TextStyle {
+                    italic: true,
+                    ..TextStyle::REGULAR
+                }
+            ),
+            italic,
+            "{text}"
+        );
+    }
+    assert_eq!(t.advance("℣", TextStyle::REGULAR), 0.598);
+    assert_eq!(t.advance("℟", TextStyle::REGULAR), 0.619);
+    // Neither OTF contains these crosses. Both use the documented missing-glyph width.
+    for face in &t.faces {
+        assert_eq!(face.advance("✠", false), 0.5);
+        assert_eq!(face.advance("✝", false), 0.5);
+        assert_ne!(face.advance("ź", true), face.advance("ź", false));
+    }
+}

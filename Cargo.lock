@@ -392,6 +392,7 @@ version = "0.1.0"
 dependencies = [
  "neuma",
  "neuma-tones",
+ "serde_json",
 ]
 
 [[package]]
