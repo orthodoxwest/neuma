@@ -8,9 +8,6 @@ engraving change:
 # hero.svg, reflow.svg, psalm-tone.svg and timeline.svg
 cargo run -p readme-images [-- OUT_DIR [FONT_DIR]]
 
-# booklet.png: three pages of examples/compline, rasterized with pdftoppm
-sh tools/readme/booklet.sh
-
 # editor.gif: the example editor recorded in headless Chromium
 cargo build -p neuma-wasm --target wasm32-unknown-unknown --profile wasm
 node crates/neuma-wasm/build.mjs
@@ -28,7 +25,6 @@ What each needs:
   SVG through `<img>`, which loads no fonts. Each image has a white card behind it so it reads
   in light and dark themes. `reflow.svg` and `timeline.svg` animate with SMIL, which works in
   `<img>`.
-- **`booklet.sh`** needs the same fonts, Poppler (`pdftoppm`) and ImageMagick (`convert`).
 - **`record-editor.mjs`** needs [Playwright](https://playwright.dev) with Chromium and
   `ffmpeg`. `PLAYWRIGHT` names the module to import if it isn't installed where Node finds it,
   and `FONTS_DIR` serves the Google Fonts stylesheet and files from a local directory (see the

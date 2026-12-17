@@ -1,6 +1,6 @@
 [package]
 name = "neuma-cli"
-description = "Command-line tools for the neuma chant engine: render, check, note maps, psalm tones and booklets."
+description = "Command-line tools for the neuma chant engine: render, check, note maps and psalm tones."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,7 +20,6 @@ doc = false
 
 [dependencies]
 neuma = { workspace = true, default-features = true, features = ["json"] }
-neuma-book.workspace = true
 neuma-tones = { workspace = true, default-features = true }
 
 [lints]

@@ -1,4 +1,4 @@
-//! `neuma render | check | notes | info | psalm | point | tones | book`: the engine from the command line.
+//! `neuma render | check | notes | info | psalm | point | tones`: the engine from the command line.
 
 use std::io::{Read as _, Write as _};
 use std::process::ExitCode;
@@ -15,7 +15,6 @@ const USAGE: &str = "usage: neuma render [--width PX] [--scale PX] [--initial LI
                     [--no-auto-point] [FILE|-]
        neuma point  --tone TONE [--tone-file FILE] [FILE|-]
        neuma tones
-       neuma book   FILE.book|- [-o OUT.pdf] [--svg DIR] [--text-as-paths]
        neuma --help | --version
 
   render   write SVG to stdout
@@ -29,10 +28,6 @@ const USAGE: &str = "usage: neuma render [--width PX] [--scale PX] [--initial LI
   point    print the text with pointing marks added for the tone; half-verses the pointer
            is unsure of are listed on stderr
   tones    list the built-in psalm tones
-  book     set a booklet (an ordered list of scores, psalms, rubrics and text; see
-           crates/neuma-book/README.md) on pages, and write a PDF (-o, default FILE.pdf;
-           needed when the book is read from stdin) and, with --svg DIR, one SVG per page.
-           Problems go to stderr.
 
   --width PX        the column width in pixels, above 0 and at most 1000000 (default 800)
   --scale PX        pixels per staff space, from 0.01 to 1000 (default 6)
@@ -45,17 +40,14 @@ const USAGE: &str = "usage: neuma render [--width PX] [--scale PX] [--initial LI
                     syllables apart; every: one between every two syllables, centred
   --                end the options: what follows is a file, even if it starts with -
 
-  A FILE of - is stdin, which is also read when no FILE is given (but not by book).
-  Diagnostics, from check on stdout and from psalm, point and book on stderr, are lines of
-  FILE:LINE:COL: SEVERITY: CODE: MESSAGE. FILE is <stdin> for stdin. In book, FILE is a
-  piece's own file, or the book for text written in it; a problem with the whole piece (an
-  unknown tone, a line past the margin) is at the piece's line in the book, and names it.
+  A FILE of - means stdin. Without a FILE, every command except tones reads stdin.
+  Diagnostics, from check on stdout and from psalm and point on stderr, are lines of
+  FILE:LINE:COL: SEVERITY: CODE: MESSAGE. FILE is <stdin> for stdin.
   LINE and COL count from 1, COL in characters (Unicode scalar values; a tab is one), not
   counting a byte-order mark at the start of the file.
   Exit status: 0 on success, 1 when there are errors in the input, 2 for a usage error or
   a file that can't be read or written.";
 
-/// The commands, besides `book`, which parses its own arguments.
 const COMMANDS: &[&str] = &["render", "check", "notes", "info", "psalm", "point", "tones"];
 
 /// The largest `--width`: the widest column a layout lays out.
@@ -88,7 +80,6 @@ fn flags(cmd: &str) -> &'static [(&'static str, bool)] {
             ("--no-auto-point", false),
         ],
         "point" => &[("--tone", true), ("--tone-file", true)],
-        "book" => &[("-o", true), ("--output", true), ("--svg", true), ("--text-as-paths", false)],
         _ => &[],
     }
 }
@@ -207,16 +198,11 @@ fn main() -> ExitCode {
         }
         Some("-h" | "--help") => help(),
         Some("--version") => version(),
-        Some(cmd) if cmd == "book" || COMMANDS.contains(&cmd) => {
+        Some(cmd) if COMMANDS.contains(&cmd) => {
             if let Some(code) = help_or_version(cmd, &args[1..]) {
                 return code;
             }
-            let result = if cmd == "book" {
-                book_command(&args[1..])
-            } else {
-                run(cmd, &args[1..])
-            };
-            match result {
+            match run(cmd, &args[1..]) {
                 Ok(code) | Err(code) => code,
             }
         }
@@ -225,7 +211,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// Every command but `book`.
 fn run(cmd: &str, args: &[String]) -> Result<ExitCode, ExitCode> {
     let mut width = 800.0f32;
     let mut layout = LayoutOptions::default();
@@ -377,17 +362,13 @@ fn position(src: &str, offset: usize) -> (usize, usize) {
 /// `d` as `FILE:LINE:COL: SEVERITY: CODE: MESSAGE`, with its fix, if it has one, on the
 /// next line.
 fn diagnostic_lines(name: &str, src: &str, d: &Diagnostic) -> String {
-    diagnostic_at(name, position(src, d.span.start), "", d)
-}
-
-/// `d` as [`diagnostic_lines`] gives it, at `(line, col)`, its message after `prefix`.
-fn diagnostic_at(name: &str, (line, col): (usize, usize), prefix: &str, d: &Diagnostic) -> String {
+    let (line, col) = position(src, d.span.start);
     let severity = match d.severity {
         Severity::Info => "info",
         Severity::Warning => "warning",
         Severity::Error => "error",
     };
-    let mut s = format!("{name}:{line}:{col}: {severity}: {}: {prefix}{}", d.code, d.message);
+    let mut s = format!("{name}:{line}:{col}: {severity}: {}: {}", d.code, d.message);
     if let Some(fix) = &d.fix {
         s.push_str("\n    fix: ");
         s.push_str(&fix.title);
@@ -479,158 +460,6 @@ fn point_command(name: &str, src: &str, tone: &neuma_tones::Tone) -> ExitCode {
     }
     let _ = out!("{}", p.text.trim_end());
     if errors { ExitCode::FAILURE } else { ExitCode::SUCCESS }
-}
-
-/// `neuma book`: a `.book` file to a PDF and, optionally, SVG pages.
-fn book_command(args: &[String]) -> Result<ExitCode, ExitCode> {
-    let mut file = None;
-    let mut pdf_out = None;
-    let mut svg_dir = None;
-    let mut paths = false;
-    let mut it = args.iter();
-    let mut positional = Vec::new();
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "--" => {
-                positional.extend(it.by_ref());
-                break;
-            }
-            flag @ ("-o" | "--output") => pdf_out = Some(value(&mut it, flag)?.to_string()),
-            flag @ "--svg" => svg_dir = Some(value(&mut it, flag)?.to_string()),
-            "--text-as-paths" => paths = true,
-            f if f.starts_with('-') && f != "-" => return Err(usage_error(&format!("book: unknown option `{f}`"))),
-            _ => positional.push(a),
-        }
-    }
-    for f in positional {
-        if file.is_some() {
-            return Err(usage_error(&format!("book: unexpected `{f}`; it takes one book")));
-        }
-        file = Some(f.clone());
-    }
-    let Some(file) = file else {
-        return Err(usage_error("book needs a .book file"));
-    };
-    let stdin = file == "-";
-    if stdin && pdf_out.is_none() {
-        return Err(usage_error("book needs -o OUT.pdf to read the book from stdin"));
-    }
-    let name = display_name(&file);
-    let src = read(&file).ok_or(ExitCode::from(2))?;
-    let path = std::path::Path::new(&file);
-    let mut book = neuma_book::Book::parse(&src).map_err(|e| {
-        say!("{name}: {e}");
-        ExitCode::from(2)
-    })?;
-    // Pieces resolve from the book's folder; a book from stdin from the current one.
-    let base = if stdin {
-        std::path::Path::new("")
-    } else {
-        path.parent().unwrap_or(std::path::Path::new("."))
-    };
-    // The file each score or psalm is read from, if it isn't in the book.
-    let files: Vec<Option<String>> = book
-        .pieces
-        .iter()
-        .map(|piece| match piece_source(piece) {
-            Some(neuma_book::Source::Path(p)) => Some(base.join(p).display().to_string()),
-            _ => None,
-        })
-        .collect();
-    book.resolve(base).map_err(|e| {
-        say!("{name}: {e}");
-        ExitCode::from(2)
-    })?;
-    let font_files = neuma_book::font_files(&book.settings).map_err(|e| {
-        say!("neuma: {e}");
-        ExitCode::from(2)
-    })?;
-    let fonts = neuma_book::Fonts::new(&font_files);
-    if fonts.is_standard() {
-        say!("neuma: no text font: set `font:` in the book, or install EB Garamond 12; using the PDF's standard Times");
-    }
-    let mut doc = neuma_book::typeset(&book, &fonts);
-    if paths {
-        doc.set_text_as_paths(true);
-    }
-    let mut errors = false;
-    for p in &doc.problems {
-        let d = &p.diagnostic;
-        errors |= d.severity == Severity::Error;
-        if d.severity != Severity::Info || d.code == "point::unsure" {
-            let text = match piece_source(&book.pieces[p.piece]) {
-                Some(neuma_book::Source::Inline(t)) => t.as_str(),
-                _ => "",
-            };
-            let file = files[p.piece].as_deref();
-            say!("{}", book_diagnostic(name, p.piece, book.origin(p.piece), file, text, d));
-        }
-    }
-    let missing = fonts.missing();
-    if !missing.is_empty() {
-        let list: String = missing.iter().map(|c| format!(" {c} (U+{:04X})", *c as u32)).collect();
-        say!("neuma: the text font has no glyph for{list}");
-    }
-    let pdf_out = pdf_out.unwrap_or_else(|| path.with_extension("pdf").to_string_lossy().into_owned());
-    if let Err(e) = std::fs::write(&pdf_out, doc.pdf(&fonts)) {
-        say!("neuma: {pdf_out}: {e}");
-        return Err(ExitCode::from(2));
-    }
-    if let Some(dir) = svg_dir {
-        let dir = std::path::Path::new(&dir);
-        if let Err(e) = std::fs::create_dir_all(dir) {
-            say!("neuma: {}: {e}", dir.display());
-            return Err(ExitCode::from(2));
-        }
-        for i in 0..doc.pages.len() {
-            let out = dir.join(format!("page-{:03}.svg", i + 1));
-            if let Err(e) = std::fs::write(&out, doc.svg(i, &fonts).unwrap_or_default()) {
-                say!("neuma: {}: {e}", out.display());
-                return Err(ExitCode::from(2));
-            }
-        }
-    }
-    say!("{pdf_out}: {} pages", doc.pages.len());
-    Ok(if errors { ExitCode::FAILURE } else { ExitCode::SUCCESS })
-}
-
-/// A diagnostic of the book's piece `piece`. One in a piece read from `file` is at its line
-/// and column in that file. One in text written in the book is at its line and column in the
-/// book. One with no place in the piece's text (an empty span: the piece runs past the margin,
-/// its tone is unknown, its Gloria's pointing is unsure) is at the piece's line in the book,
-/// and names the piece.
-fn book_diagnostic(
-    book: &str,
-    piece: usize,
-    origin: Option<&neuma_book::Origin>,
-    file: Option<&str>,
-    text: &str,
-    d: &Diagnostic,
-) -> String {
-    let line = origin.map_or(1, neuma_book::Origin::line);
-    if d.span.is_empty() && d.span.start == 0 {
-        let prefix = match file {
-            Some(f) => format!("piece {} ({f}): ", piece + 1),
-            None => format!("piece {}: ", piece + 1),
-        };
-        return diagnostic_at(book, (line, 1), &prefix, d);
-    }
-    match file {
-        Some(f) => diagnostic_lines(f, text, d),
-        None => {
-            let at = origin.and_then(|o| o.position(text, d.span.start)).unwrap_or((line, 1));
-            diagnostic_at(book, at, "", d)
-        }
-    }
-}
-
-/// The source of a book's score or psalm.
-fn piece_source(piece: &neuma_book::Piece) -> Option<&neuma_book::Source> {
-    match piece {
-        neuma_book::Piece::Score { source, .. } => Some(source),
-        neuma_book::Piece::Psalm(ps) => Some(&ps.source),
-        _ => None,
-    }
 }
 
 /// The file at `path`, or stdin for `-`; reports a failure and returns `None`.

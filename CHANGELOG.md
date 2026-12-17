@@ -52,11 +52,10 @@ in the browser and on iOS and Android.
 - `neuma-tones`: pointed psalm text, the Solesmes psalm tones and their endings, settings of
   text to a tone, automatic pointing of English, and a pointed psalter's display, its tone
   line marking each accent with an acute above the note.
-- `neuma-book`: booklets from a `.book` file, as PDF (with the text font subset) or SVG pages.
 - `neuma-metrics`: builds a metrics table for any font, checks a corpus for collisions, and
   counts lines that start with a bar.
-- `neuma-cli`: the `neuma` command: `render`, `check`, `notes`, `info`, `tones`, `point`,
-  `psalm` and `book`.
+- `neuma-cli`: the `neuma` command: `render`, `check`, `notes`, `info`, `tones`, `point`
+  and `psalm`.
 - The browser package (`neuma-wasm`): one self-contained ES module with the engine inlined,
   and TypeScript types. It takes the page style options too (`everyHyphen`, `initialScale`,
   `initialMargin`, `shortLastStaff`), and `style: false` leaves out the SVG's `<style>` for a

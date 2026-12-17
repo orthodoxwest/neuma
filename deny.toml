@@ -9,8 +9,8 @@ all-features = true
 [advisories]
 yanked = "deny"
 ignore = [
-    # rustybuzz and its ttf-parser are unmaintained, with no fixes outstanding. neuma-book and
-    # neuma-metrics use them to shape text and read fonts; moving to their successors
+    # rustybuzz and its ttf-parser are unmaintained, with no fixes outstanding. neuma-metrics
+    # and readme-images use them to shape text and read fonts; moving to their successors
     # (harfrust, skrifa) is its own change.
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz unmaintained; no known vulnerability" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; no known vulnerability" },

@@ -32,7 +32,7 @@ jobs:
       # Each published crate carries the license files, and packages and builds on its own.
       - name: Package the crates
         run: |
-          for crate in neuma neuma-tones neuma-book neuma-metrics neuma-cli; do
+          for crate in neuma neuma-tones neuma-metrics neuma-cli; do
             for file in LICENSE-APACHE LICENSE-MIT NOTICE; do cmp "$file" "crates/$crate/$file"; done
           done
           cargo package --workspace --exclude neuma-mobile --exclude neuma-wasm --exclude readme-images
