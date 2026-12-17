@@ -67,8 +67,8 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     env:
-      # With all default features and Binaryen 132, dist/neuma.mjs is 427,832 bytes.
-      # Allow about 17 KiB for growth. Explain any increase in the change that needs it.
+      # With all default features and Binaryen 132, dist/neuma.mjs is 438,383 bytes (~428 KiB).
+      # Allow about 7 KiB for growth. Explain any increase in the change that needs it.
       NEUMA_MJS_BUDGET: 445440 # 435 KiB
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

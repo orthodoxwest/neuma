@@ -10,22 +10,27 @@ call is synchronous, and a `Chant` can be shared across threads. Each `ChantLayo
 for itself, so one `Chant` can serve a thumbnail and the main view, and a layout keeps
 showing the score it was made from after an update.
 
-The bindings are a thin layer over the Rust `neuma::Chant`: the defaults, and what happens
-to a value the engine can't use, are the engine's, the same as in the browser and on the
-command line. Every option record field has a default, so `ChantOptions()`,
-`LayoutOptions()`, `Weights()` and `PsalmOptions()` are the usual options. An enum field is
-nullable and defaults to null, which means the engine's default (UniFFI can't give an enum
-field any other default):
+## Options
 
-| Field | null means |
-|---|---|
-| `ChantOptions.font` | `LyricFont.GOOGLE` (`.google`): Google Fonts' EB Garamond |
-| `ChantOptions.modeCase` | `ModeCase.LOWER` (`.lower`) for Roman numerals generated from modes 1–8 |
-| `LayoutOptions.lastLine` | `LastLine.RAGGED` (`.ragged`) |
-| `PsalmOptions.intone` | `Intone.FIRST_VERSE` (`.firstVerse`): the intonation on the first verse only |
+Every field has a default. Swift and Kotlin use camel case for the Rust names below.
+Ids, indices, counts and offsets are signed `Int` values (`Int32` in Swift).
 
-Ids,
-indices, counts and offsets are signed `Int`s (`Int32` in Swift).
+| `ChantOptions` field | Swift and Kotlin | Default and behavior |
+| --- | --- | --- |
+| `initial` | `initial` | `i32::MAX` (2147483647) follows `initial-style:`, falling back to one staff. Zero or less disables it. Other positive counts are capped at four staves. |
+| `annotation` | `annotation` | `true` shows the annotation or mode above the initial. |
+| `mode_case` | `modeCase` | Null means `ModeCase.LOWER` (`.lower`). Uppercase affects only generated Roman numerals for modes 1–8. |
+| `initial_scale` | `initialScale` | Share of the initial’s full height, clamped to 0.25–1 (default 1). |
+| `initial_margin` | `initialMargin` | Space before the initial in staff spaces (1.39). Use 0 for flush left. |
+| `lyric_size` | `lyricSize` | Text size in staff spaces (2.45). |
+| `lyric_drop` | `lyricDrop` | Baseline distance below the bottom staff line (3.3 staff spaces). Low notes can push it farther down. |
+| `font` | `font` | Null selects `LyricFont.GOOGLE` (`.google`). See [Drawing](#drawing) for custom metrics. |
+| `every_hyphen` | `everyHyphen` | `false` uses GregorioTeX spacing. Enable to center a hyphen between every pair of syllables in a word. |
+| `short_last_staff` | `shortLastStaff` | `false` extends the staff to the column edge. Enable to end a ragged last staff at its final ink. |
+| `phrase_lines` | `phraseLines` | `false` by default. Enable for ragged lines ending at half, full and double bars where possible. |
+
+`LayoutOptions` defaults to `scale = 6`, `lastLine = null` (ragged) and `maxLines = 0`
+(all lines). `setOptions` replaces the entire `ChantOptions` record.
 
 ## Build
 
@@ -50,7 +55,8 @@ matching host library, since omitted tone and pointing APIs disappear from the b
 - `fonts` (default) includes `font-google` and `font-garamond12`. With just one,
   both built-in choices use that font. With neither, lyrics use approximate measurements.
   Custom metrics work in every build.
-- `tones` adds psalm setting and display for hand-pointed text.
+- `tones` adds the [66 built-in tones](../neuma-tones/README.md#tones), custom tone
+  blocks, psalm setting and display for hand-pointed text.
 - `pointing` (default) includes `tones` and adds automatic pointing and the
   `point` and `pointWithTone` functions. Without it, `autoPoint` has no effect.
 
@@ -99,17 +105,10 @@ layout.close()                // when a new layout replaces it
 chant.close()
 ```
 
-**A layout's lifetime.** A `ChantLayout` holds on to the engraving it was made from. While
-a layout is held, the chant's next edit copies the engraving rather than changing it in
-place, up to the edit; an app always holds the layout on screen, so this copy is part of an
-edit's cost (on the longest scores, about 4,900 notes, about 0.1 ms of a 0.7 ms update; on
-typical ones next to nothing). After the edit the old layout keeps the old engraving's lists
-alive until it is freed, so
-close the layout a view has replaced instead of leaving it to the garbage collector:
-`close()`, `layout.use { }`, or in Compose a `DisposableEffect`. In Swift, drop the
-reference. That bounds memory; it doesn't make the edit cheaper. `page()` is made once per
-layout, but each call copies it across the boundary, so keep the value rather than calling
-it on each recomposition or `body`.
+**A layout's lifetime.** Keep the result of `page()` since each call copies the display
+list across the boundary. A layout retains its [engraving](../../docs/DESIGN.md#caching-and-incremental-update)
+after edits. Release it when the view replaces it. In Swift, drop the reference.
+In Kotlin, use `close()`, `use { }` or a Compose `DisposableEffect`.
 
 **When to lay out again.** `chant.version()` names the chant's state: it grows with each
 change that changed anything, no two chants share one, and `update` with the current source,
@@ -133,13 +132,14 @@ fun Score(chant: Chant, width: Float, version: Long) { // version: chant.version
   6), from the page's top left with y pointing down. Boxes (`Item.Rect`, `SourceElement`)
   are `x, y, w, h` from their top-left corner; a timeline note's notehead center is `cx,
   cy`. Pass the width in points and choose `scale` to suit the text size.
-  Anchor a stanza number at `page.firstStaffTop`, the y coordinate of the first staff's
-  top line. Each line also has `staffTop`. Both are nullable for text without a staff,
-  and an empty page has no first staff.
+  Anchor a stanza number at `page.firstStaffTop` (`Page.first_staff_top` in Rust),
+  the y coordinate of the top staff line. Each `LineBox` has `staffTop` (`staff_top`).
+  Both are nullable for text without a staff, and an empty page has no first staff.
 - **Glyphs.** Glyphs arrive as ids. Fetch each outline once with
-  `glyphOutline(id)`. Its `commands` give the absolute moves, lines, cubic Bézier curves
-  and closes in drawing order. The same outline is available as SVG path data in `path`.
-  Use nonzero fill, translate to (x, y) and scale by the item's `scale`.
+  `glyphOutline(id)`. `GlyphOutline.commands` lists absolute `PathCommand`
+  operations in glyph units (`MoveTo`, `LineTo`, `CubicTo` and `Close`).
+  The same outline is available as SVG path data in `path`. Use nonzero fill,
+  translate to (x, y) and scale by the item's `scale`.
 - **Rectangles** are staff lines, ledger lines, stems, bars and episemata.
 - **Text.** Draw lyrics with EB Garamond at the item's x, baseline and size, ligatures off,
   and without the app's own tracking. `ChantOptions.font` (a `LyricFont`) says which EB
@@ -154,48 +154,22 @@ fun Score(chant: Chant, width: Float, version: Long) { // version: chant.version
 
 ### Timeline
 
-`layout.timeline(weights)` holds `notes`, `pauses` and the total `duration`, made when asked
-for, so a view that only draws never pays for it. `timeline.notes` lists the notes in
-singing order, each a `TimelineNote` with:
+`layout.timeline(weights)` returns a `ChantTimeline` with `notes`, `pauses` and total
+`duration` in [relative weight units](../../docs/DESIGN.md#timeline). `Weights()` uses
+the engine defaults. `virgula` also times minimis bars and `half` covers Dominican bars.
+`layout.noteAtTime(t, weights)` reuses the timeline and returns null during a pause.
+Use `pause.bar` for the cursor box when present and `layout.noteAt(x, y)` for taps.
 
-- `id`: stable across layouts of one `Chant`.
-- `cx`, `cy`: the notehead's center; `w`, `h`: its size.
-- `start` and `duration`: in weight units.
-- `semitones`: from the clef's do, flats applied.
-- the syllable and word.
-- flags for `accent`, `newSyllable` and `recitation`.
-- `verse` and `half`.
-- the source range: `sourceStart`/`sourceEnd` in UTF-8 bytes like the diagnostics' `start`
-  and `end`, and `sourceUtf16Start`/`sourceUtf16End` in UTF-16 units, Swift's `NSRange`
-  and Kotlin's string indices.
-
-`timeline.pauses` have kinds that include the mediant `*` and the flex `†`, and a `start` and
-`duration`. A mark is the whole pause at its bar, so a bar right after one lasts 0. Each
-pause's `bar` is where its bar is drawn: its `line`, its box `x`, `y`, `w` and `h` (both
-strokes of a double bar) and `cx`, as the bar's `SourceElement` has them, and the bar's
-`index` in the score. A mark gives the bar it sits at; `bar` is null when no bar is drawn for
-the pause, as for a mark written as text alone, so a cursor stays at the note before it.
-`Weights` are the relative durations, and any field left out keeps its default. `virgula`
-also times the minimis bar, and `half` the Dominican bars. `layout.noteAtTime(t, weights)`
-finds the note sounding at time `t` for a playhead (null in a pause), keeping the timeline
-between calls; `layout.noteAt(x, y)` hit-tests a tap.
+A `TimelineNote` carries `sourceStart` and `sourceEnd` in UTF-8 bytes and
+`sourceUtf16Start` and `sourceUtf16End` in UTF-16 units for Kotlin indices or Swift
+`NSRange`.
 
 ### Library entries
 
-`summarize(gabc)` returns a score's `Summary` without engraving it for display, which is
-cheap enough to index a library. `chant.summary()` gives the same entry for a loaded score.
-The entry holds:
-
-- the typed headers: name, office part with its `OfficePart` kind, mode with number and
-  differentia, occasion and the rest, plus `otherHeaders` for any other header;
-- the incipit and full text, for search;
-- the lowest, highest and final pitches, in semitones above do;
-- counts, and the length in pulses.
-
-For a preview row, lay out with `maxLines = 1`. The line is broken as it would be in the
-whole score. An initial that spans more staves keeps its full size, and the page's
-height includes it. The timeline ends with the kept lines: their notes and the pauses drawn
-on them.
+`summarize(gabc)` and `chant.summary()` return a `Summary` with the
+[library entry fields](../neuma-wasm/README.md#library-entries). For a preview use
+`LayoutOptions(maxLines = 1)`. This preserves the first line break and initial size
+of the full score and limits the timeline to the preview.
 
 ### Psalm tones
 
@@ -206,8 +180,12 @@ syllable's range in the text named as a timeline note's (`sourceStart`/`sourceEn
 `sourceUtf16Start`/`sourceUtf16End`). Half-verses with no pointing marks are pointed
 automatically unless `PsalmOptions(autoPoint = false)`; `point(text, tone)` returns the
 pointed text with the pointer's confidence and source range for each half-verse.
-`PsalmOptions(intone = Intone.EVERY_VERSE)` sings the intonation on every verse. A
-`ToneException`'s message says what is wrong ("no built-in tone 9.z").
+
+`PsalmOptions.intone` defaults to null (first verse only). Use `Intone.EVERY_VERSE`
+for canticles or `Intone.NEVER` to skip the intonation. `PsalmOptions.accents` defaults
+to null (`Accents.ALL`, Swift `.all`). `NONE` removes printed acutes and `OUTSIDE_FLEX`
+omits them in flexes, in both GABC and display text. The melody stays the same.
+A `ToneException`'s message says what is wrong ("no built-in tone 9.z").
 
 `Chant.fromPsalm(text, tone, PsalmOptions(), ChantOptions())` sets and engraves the psalm in
 one step, with its sources in the text: a tap on a note finds its syllable in the psalm, and
@@ -218,20 +196,12 @@ same tone and updates it. It is null for a chant made from GABC.
 
 ### A pointed psalter
 
-Most often a psalm is shown as a pointed psalter prints it: the tone once, as a line of notes
-with no words, and the verses beneath as text with their pointing marks.
-`Chant.fromTone(tone, ChantOptions())` is the tone's line (lay it out with
-`LayoutOptions(lastLine = LastLine.JUSTIFIED)` at about its natural width), and
-`psalmDisplay(text, tone, PsalmOptions(accents = Accents.OUTSIDE_FLEX))` the verses (a
-pointed psalter prints no acute in a flex; `Accents.NONE` prints none at all). Its
-`toneLabel` names the tone as a psalter prints it beside the tone ("Tone 8 G", "Tonus
-peregrinus"). Each `PsalmVerse` has its `number` and its line as `runs`, each a `text` and a
-`kind` that says how to style it, which fits a styled `Text` directly. The space between a
-mark and its syllable is U+00A0, and U+2060 (word joiner) follows each `–` and spelling
-hyphen, so a line never breaks there; to search the text, read U+00A0 as a space and drop
-U+2060. Text copied from the display keeps the invisible U+2060, so a search of the copy for
-"blood-guiltiness" misses it. Drawing the runs with a text system that doesn't shape them,
-glyph by glyph, drop U+2060: it has no width, but a font may draw a missing-glyph box for it. To sing the text again, keep `point`'s text rather than a copy of the display: the display leaves out the verse numbers and rubric brackets, and with `OutsideFlex` the acutes of a flex. `toneLabel(tone)` names a tone without any text. In Compose:
+Draw `Chant.fromTone(tone, ChantOptions())` once, then show the `runs` of each
+`PsalmVerse` below it. `toneLabel(tone)` returns the printed label without setting text.
+See [display text and search](../neuma-tones/README.md#display-text-and-search) for
+copying, searching and preserving the source.
+
+In Compose:
 
 ```kotlin
 val red = Color(0xFFA3211C)
@@ -287,8 +257,7 @@ name or a tone block.
 ### Editors
 
 - **Diagnostics** carry `start`/`end` in UTF-8 bytes and `utf16Start`/`utf16End` in UTF-16
-  code units (Kotlin string indices, `NSRange`). Codes are stable; docs/diagnostics.md lists
-  them. `fix` is null or the one edit that fixes the problem: replace its range with
+  code units (Kotlin string indices, `NSRange`). See the [stable codes](../../docs/diagnostics.md). `fix` is null or the one edit that fixes the problem: replace its range with
   `replacement`; `title` labels it in a menu.
 - **`layout.sourceAt(x, y)`** returns the note, bar or syllable under a tap, as a
   `SourceElement` with its source range (both units), line, box and `cx` (a note's notehead

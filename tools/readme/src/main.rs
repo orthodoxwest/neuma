@@ -168,9 +168,8 @@ impl<'a> Canvas<'a> {
         }
         for (f, g) in &self.glyphs {
             let segs = self.fonts.face(*f).outline(*g);
-            if !segs.is_empty() {
-                let _ = write!(out, r#"<path id="t{f}-{g}" d="{}"/>"#, seg_d(&segs));
-            }
+            // Spaces have no outline, but their <use> elements still need a target.
+            let _ = write!(out, r#"<path id="t{f}-{g}" d="{}"/>"#, seg_d(&segs));
         }
         out.push_str("</defs>");
         out.push_str(&self.body);

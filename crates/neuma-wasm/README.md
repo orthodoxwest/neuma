@@ -1,10 +1,15 @@
 # neuma for the browser
 
-The ES module `dist/neuma.mjs` includes the engine as gzipped WebAssembly. With Binaryen
-132 it measures 418 KiB in all, 307 KiB over the wire with the server's gzip (the engine
-is 299 KiB gzipped, 727 KiB raw). It fetches nothing, so it works inside sandboxed pages
-that block other origins. A Content Security Policy needs `'wasm-unsafe-eval'` in its
-`script-src` for it.
+The default Binaryen 132 build produces two ES modules.
+
+| Entry point | Size | Loading |
+| --- | --- | --- |
+| `dist/neuma.mjs` | ~428 KiB | Includes the gzipped WebAssembly engine. `init()` fetches nothing. |
+| `dist/neuma-external.mjs` | ~20 KiB | Fetches `neuma.wasm` separately or accepts `init(bytes)`. |
+
+[CI](../../.github/workflows/ci.yml) limits the self-contained file to **435 KiB
+(445,440 bytes)** before HTTP compression. A Content Security Policy needs
+`'wasm-unsafe-eval'` in `script-src`.
 
 ```sh
 cargo build -p neuma-wasm --target wasm32-unknown-unknown --profile wasm
@@ -12,9 +17,7 @@ node crates/neuma-wasm/build.mjs path/to/wasm-opt   # wasm-opt is optional
 node crates/neuma-wasm/test.mjs
 ```
 
-The build also writes `dist/neuma-external.mjs`, the same module without the engine inlined:
-it fetches `neuma.wasm` from beside itself (or takes its bytes, `init(bytes)`), for a site
-that would rather cache the engine as its own file. Node's `fetch` takes no `file:` URL, so
+Use the external module to cache the engine independently. Node's `fetch` takes no `file:` URL, so
 under Node pass the bytes of `dist/neuma.wasm`, found through the package's
 `neuma/neuma.wasm` export; `init()` alone fails there with the code `fetch` and says so:
 
@@ -28,7 +31,7 @@ await init(readFileSync(createRequire(import.meta.url).resolve("neuma/neuma.wasm
 
 `dist/neuma.d.mts` has the TypeScript types, with JSDoc, and `package.json` maps the
 package's entry points (`neuma`, `neuma/external`, `neuma/neuma.wasm`) to them. CI builds
-the module on every push and keeps it as the `neuma-browser` artifact.
+the module on pull requests and pushes to `main` and keeps it as the `neuma-browser` artifact.
 
 ### Smaller builds
 
@@ -36,17 +39,15 @@ The crate's features choose what the engine carries; the glue's functions for a 
 out throw an error with the code `unsupported`. Build with
 `cargo build … --no-default-features --features …`, then `build.mjs` as above:
 
-| Features | `neuma.mjs` | gzipped engine |
-| --- | --- | --- |
-| all (the default): `tones`, `pointing`, `font-google`, `font-garamond12` | 418 KiB | 299 KiB |
-| without `pointing` (automatic pointing's dictionary and model) | 380 KiB | 271 KiB |
-| `pointing` with `font-google` or `font-garamond12` | 414 KiB, 405 KiB | 296 KiB, 289 KiB |
-| GABC only (no `tones`), with `font-google` or `font-garamond12` | 323 KiB, 313 KiB | 228 KiB, 220 KiB |
-| GABC only, no font tables (lyrics measured by an estimate) | 310 KiB | 218 KiB |
+- `tones` enables psalm setting, display and tone lookup. `pointing` includes `tones`
+  and adds automatic pointing. Without `pointing`, unmarked halves stay unpointed.
+- `font-google` and `font-garamond12` provide the built-in metrics. With one table,
+  both font choices use it. With neither, lyrics use approximate measurements unless
+  you load custom metrics.
 
-A lyric font left out measures as the other one, so pick the one the page loads. The `wasm`
-profile optimizes for speed; `CARGO_PROFILE_WASM_OPT_LEVEL=s` makes the engine about 5%
-smaller and its engraving and layout about a quarter slower.
+All four features are on by default. For GABC alone with Google Fonts metrics, use
+`--no-default-features --features font-google`. Measure your build with
+`wc -c crates/neuma-wasm/dist/*.mjs`.
 
 ## Use
 
@@ -54,7 +55,7 @@ smaller and its engraving and layout about a quarter slower.
 import { init, Chant } from "./neuma.mjs";
 
 await init();                      // once; everything after is synchronous
-const chant = new Chant(gabc, { initial: 1, annotation: true });
+const chant = new Chant(gabc);     // follows initial-style: or uses one staff
 chant.diagnostics;                 // [{ severity, start, end, utf16Start, utf16End, code, message, fix }]
 
 const page = chant.layout(host.clientWidth, {
@@ -72,15 +73,12 @@ page that serves the EB Garamond 12 files instead passes `{ font: "eb-garamond-1
 the SVG text's size, weight and letter-spacing alone: CSS that changes them changes the
 widths the layout planned for.
 
-A page in a book's style takes the options the Rust `ChantOptions` and the mobile bindings
-take: `everyHyphen` (a hyphen between every two syllables, as English chant books set them),
-`initialScale` (the initial's size as a share of the height it spans), `initialMargin` (the
-space before it, in staff spaces; 0 for flush), `shortLastStaff` (the last staff ending at
-the final bar), `phraseLines` (each phrase on a line of its own, as hymnals set each line
-of a verse) and `lyricDrop` (the lyrics' drop below the staff, in staff spaces). A page that draws lyrics in its own font passes `{ font: "custom" }` after
-handing that font's `neuma-metrics` table to `setLyricMetrics(bytes)`, so the lyrics are
-spaced as drawn. A page whose stylesheet styles the SVG's classes lays out with
-`{ style: false }`, which leaves out the SVG's own `<style>`.
+For a custom face, call `setLyricMetrics(bytes)` with its
+[metrics table](../neuma-metrics/README.md) before setting `font: "custom"`.
+Set `initial: 0` to disable the drop cap or 1–4 for an explicit height.
+`everyHyphen`, `initialScale`, `initialMargin`, `shortLastStaff`, `phraseLines` and
+`lyricDrop` control book styling. The [TypeScript definitions](js/neuma.d.mts) list
+their defaults. Use `style: false` in the layout to omit the SVG’s own `<style>`.
 
 For uppercase mode numerals, pass `{ modeCase: "upper" }` to `Chant`. This changes only
 the Roman numerals generated for numeric modes 1–8. Explicit annotations, modifiers and
@@ -98,42 +96,21 @@ Use `page.firstStaffTop` to align a stanza number with the first staff's top lin
 even when high notes add space above it. It is `null` for an empty page or a first
 line without a staff.
 
-A page answers for the score it shows for as long as it lives, whatever the chant has laid
-out or become since: a thumbnail made with `maxLines: 1` leaves the main page's hit tests
-alone, and after `chant.update` or `chant.setOptions` a page made before still answers for
-the score it shows, so a click or a caret move between an edit and the next frame finds what
-is on screen. `page.stale` is true once the chant has changed since the page was laid out:
-lay out again to show the new score. `update` and `setOptions` return whether anything
-changed, and `chant.version` names the chant's state (`page.version` is the chant's version
-the page was laid out at): a number no other state of any chant has had, which grows with
-each change (also across a restart of the engine), as in Rust and on mobile.
+A page answers hit tests for the score it shows, even after `chant.update` or
+`chant.setOptions`. Both methods return whether the chant changed. Compare
+`page.version` with `chant.version` or read `page.stale` to know when to redraw.
+Version numbers keep growing across engine restarts.
 
 ### Pages and memory
 
-**A page always answers.** The engine keeps the layouts behind pages in two pools of the
-most recently used, across every chant, view and page: by default 64 of pages that show
-their chant as it is now, enough for a page of many chants and their thumbnails, all
-hovered and clicked without laying anything out again; and 2 of pages whose chant has
-changed since or is gone, for a click between an edit and the next frame. A page whose
-layout was dropped (because newer ones pushed it out, or `page.free()`) lays itself out
-again the next time it is asked, from what it was made from: its chant's source and
-options at the time, its width and its weights. It gives the same answers, byte for byte.
-So no page throws for its age, nor after its chant is freed or changed.
+The engine keeps two pools of recently used layouts across all chants and views.
+The defaults are 64 current layouts and 2 stale ones. Current layouts share their
+chant’s engraving. Stale layouts retain an older engraving so a click during an edit
+still finds the note on screen. Evicted pages rebuild on demand from their original
+source, options, width and weights.
 
-- `setLayoutBudget({ current, stale })` sets how many layouts each pool keeps. Layouts of a
-  chant as it is now share its engraving, so each costs only its lines: about 40 KB for a
-  typical score, about 1.4 MB for the longest (about 4,900 notes). A stale one also keeps
-  the engraving it was laid out from, up to about 4 MB for the longest. Typing into the
-  longest score with the defaults, the engine's memory levels off between about 25 and
-  40 MB: least through one view, a few MB more with `chant.layout` or a new view on each
-  change, and more for some runs of edits (about 30 MB through one view, 33 MB otherwise,
-  after 100 keystrokes that add and remove a letter in turn). Lower `current` for a phone
-  showing long scores. Laying a page out again costs little while its chant hasn't changed,
-  but a full layout once it has (tens of milliseconds on the longest scores).
-
-  **Set `current` above the number of pages shown at once.** With more pages than that
-  (80 against the default 64, say), a mouse moving across them in turn always reaches the
-  page dropped longest ago, so every hover lays a page out again.
+- `setLayoutBudget({ current, stale })` sets the pool sizes. Allow enough current
+  layouts for all visible pages to avoid repeated layout work on hover.
 
   Each pool takes a number at least 1, rounded down; `Infinity`, or anything past
   2^32 − 1, keeps 2^32 − 1, which is no limit in practice. 0, a negative number, `NaN` or a
@@ -144,16 +121,11 @@ So no page throws for its age, nor after its chant is freed or changed.
 - `engineStats()` returns `{ memory, layouts, staleLayouts, budget }`: the WebAssembly
   memory's size in bytes (which only grows), the layouts held, how many of those are stale,
   and the budget, `{ current, stale }`.
-- `page.free()`, `view.free()` and `chant.free()` drop the engine's copies now: hints, for
-  when a page, a view or a chant goes away (`using`, through `Symbol.dispose`, calls them at
-  the end of a block). Both still work after it: a freed chant engraves its source again when
-  used, as the same state, so its pages stay current. A `FinalizationRegistry` drops the
-  copies of pages and chants that are garbage collected. For pages that only frees memory
-  sooner, since the budget bounds their layouts without it; a chant's own engraving lives
-  until it is freed or collected. **Free chants you're done with.** JavaScript collects
-  garbage when its own heap fills, and a chant is small there while its engraving in the
-  engine is not, so chants dropped without `free()` can fill the engine's memory long before
-  the collector runs, if it ever does.
+- `page.free()`, `view.free()` and `chant.free()` release the engine’s copies.
+  `using` calls them at the end of a block through `Symbol.dispose`. All three objects
+  remain usable and rebuild their state on demand. **Free chants when you finish with
+  them.** A chant uses little JavaScript memory, so the engine can fill up before the
+  JavaScript garbage collector runs.
 
 ### Views: pages for a place that shows the score
 
@@ -176,13 +148,9 @@ let page = view.layout(host.clientWidth);               // on each change and ea
 `chant.layout(width, options)` makes a one-off page, a new one on each call: a static
 rendering, a print, a thumbnail drawn once.
 
-**Memory and time.** A page whose layout is held when the chant changes makes the update
-copy the engraving up to the edit rather than change it in place, and an editor always
-holds the page on screen, so this copy is part of an edit's cost: on the longest scores
-about a tenth of a millisecond, on typical ones next to nothing. A keystroke on the longest
-score (about 4,900 notes) costs about 5 ms in all in V8 (Node 22), update, layout and
-caret together; one in the first syllable, or a change of the `mode:` header, about the
-same.
+### Timeline
+
+`page.timeline()` builds the [playback timeline](../../docs/DESIGN.md#timeline) on demand.
 
 - **`timeline.notes`**: one entry per note, in singing order, with these fields:
   - `id`: stable across layouts of one `Chant`. Each SVG element lists the notes it draws
@@ -234,7 +202,7 @@ Each diagnostic has a `code` that stays stable across versions (see
 `null`. `chant.setOptions({ lyricSize: 3 })` engraves again with new options (those the
 constructor takes). They replace the options the chant had, as the constructor takes them:
 an option left out takes its default, not its current value, so on a chant made with
-`{ initial: 0 }` that call brings the initial back. Pass every option you set, from one
+`{ initial: 0 }` that call restores automatic initial selection. Pass every option you set, from one
 settings object. Rust's `set_options` and mobile's `setOptions` take a whole `ChantOptions`
 the same way.
 
@@ -259,6 +227,7 @@ or `null` options object. That holds for calls that change a setting too: `setOp
 The errors the module throws carry a `code`:
 
 - `invalid-option`: a `TypeError`, for the options above.
+- `metrics`: `setLyricMetrics(bytes)` received bytes that aren't a valid `NMET` metrics table.
 - `tone`: a tone that can't be read (no built-in tone by that name, or a tone block in
   error), from `psalm`, `point`, `psalmDisplay`, `toneLabel`, `Chant.fromPsalm` and
   `Chant.fromTone`.
@@ -488,7 +457,7 @@ field.
 
 ## Psalm tones
 
-`psalm(text, tone, { intone, autoPoint })` sets psalm text, a verse per line with the mediant
+`psalm(text, tone, { intone, autoPoint, accents })` sets psalm text, a verse per line with the mediant
 marked `*`, to a tone: a built-in name from `toneNames()` such as `"8.G"`, or a tone block of your
 own. It returns `{ gabc, notes, diagnostics }`: `notes[i]` gives note `i`'s verse, half and
 role in the tone (intonation, tenor, preparatory, accent, ending), with the sung syllable's
@@ -497,7 +466,11 @@ source in `text` named as the timeline names a note's (`sourceStart`, `sourceEnd
 half-verses with no marks are pointed automatically unless `autoPoint: false`, and a
 `point::unsure` diagnostic flags each one worth checking.
 
-`Chant.fromPsalm(text, tone, { intone, autoPoint, ...chantOptions })` sets and engraves it in
+`intone` takes `"first"` (default), `"every"` or `"never"`. `accents` takes `"all"`
+(default), `"none"` or `"outsideFlex"` for both GABC and display text.
+See [tone names and formulas](../neuma-tones/README.md#tones).
+
+`Chant.fromPsalm(text, tone, { intone, autoPoint, accents, ...chantOptions })` sets and engraves it in
 one step, with its sources in `text`: a tap on a note finds its syllable in the psalm text,
 and the diagnostics count the text. `chant.psalm` is the setting as `psalm` returns it,
 `{ gabc, notes, diagnostics }`, and `chant.update(text)` sets new text to the same tone. `new Chant(gabc)` engraves the GABC
@@ -513,16 +486,12 @@ pointer's confidence (0 to 1) for each half-verse it marked, and each half's sou
   <img src="../../docs/images/pointed-psalm.png" width="600" alt="An antiphon in chant, then Psalm 4 as a pointed psalter prints it: tone 8 G once as a line of notes, and the verses as text with a drop cap, red verse numbers, red pointing marks, an italic syllable before the flex, and the Gloria">
 </p>
 
-Most often a psalm is shown as a pointed psalter prints it: the tone once, as a line of
-notes with no words, and the verses beneath as text with their pointing marks.
-`Chant.fromTone(tone, options)` is the tone's line, and `psalmDisplay(text, tone, { intone,
-autoPoint, accents })` the verses, as runs of text to style, with the tone's name as a
-psalter prints it beside the tone (`toneLabel`: "Tone 8 G", "Tonus peregrinus"):
+Draw the tone with `Chant.fromTone` and style the verse runs from `psalmDisplay`.
+`toneLabel(tone)` returns the label without setting any text.
 
 ```js
 const tone = Chant.fromTone("8.G");
-// Its own prefix: SVGs at different scales on one page need ids of their own. The line's
-// one word is its `*`, which `.tone-lyric { fill: … }` colors.
+// Give each SVG its own id prefix. Style the tone's marks with .tone-lyric.
 toneHost.innerHTML = tone.layout(300, { scale: 4.5, lastLine: "justified", prefix: "tone" }).svg;
 
 // A pointed psalter prints no acute in a flex; "none" prints none at all.
@@ -541,17 +510,11 @@ for (const v of verses) {
 }
 ```
 
-A verse's runs, their `text` joined, are its line after the number: the pointed text as
-`point` writes it, without the rubrics' brackets. The space between a `·` and its syllable,
-and before a `*`, `†` or held `–`, is U+00A0, so a line never breaks between a mark and its
-syllable. Run text holds U+00A0 (no-break space) and U+2060 (word joiner, after each `–` and
-spelling hyphen, since a line may break after an en dash even before U+00A0): to search it,
-read U+00A0 as a space and drop U+2060 (`text.replace(/⁠/g, "").replace(/ /g, " ")`).
-`psalm` and `point` read both back. Text a reader copies from the page keeps the invisible
-U+2060, so their search for "blood-guiltiness" in the copy misses it. A renderer that doesn't
-shape text (drawing to a canvas glyph by glyph, or a simple PDF writer) should drop U+2060,
-which has no width but may come out as a missing-glyph box. To sing the text again, keep `point`'s text rather than a copy of the display: the display leaves out the verse numbers and rubric brackets, and with `OutsideFlex` the acutes of a flex. `toneLabel(tone)` names a tone without
-any text. Unknown option values (`accents: "outside-flex"`) throw. A syllable's run also has `part`, `role`
+Keep `point(text, tone).text` for editing. For search, normalize the displayed runs
+with `text.replace(/\u2060/g, "").replace(/\u00a0/g, " ")`. See
+[display text and search](../neuma-tones/README.md#display-text-and-search).
+
+A syllable's run also has `part`, `role`
 (its first note's place in the tone, as `psalm`'s notes name it), `accent`, `flexDrop`,
 `wordStart` and its source in `text` (`sourceStart` … `sourceUtf16End`), for a tap or a
 highlight that follows the singing. Unmarked half-verses are pointed for the tone, and the

@@ -11,42 +11,42 @@ A layout comes out as SVG, as a renderer-neutral display list of glyphs, rectang
 and as a timeline with the position, pitch and duration of every note. The same engine, with
 the same line breaks and coordinates, runs in the browser and on iOS and Android.
 
-- **Engrave once, reflow cheaply.** Parsing, neumes and lyric spacing happen once; only line
-  breaking reruns when the width changes, so a page can lay out again on every resize.
-- **Never fails on input.** Malformed GABC comes back as diagnostics with stable codes, source
-  spans and, where one edit makes sense, a fix. The engine draws what it can.
-- **Built for editors.** A source map links each note, bar and syllable to its GABC both ways,
-  and `Chant::update` engraves again only around an edit.
-- **Library entries** without engraving: typed headers, mode, incipit, text for search, range
-  and length.
+Create a `Chant` once, then lay it out at each new width. `Chant::update` reuses
+unchanged engraving after an edit. For indexing without layout, `summarize` extracts
+typed headers, incipit, searchable lyrics, pitch range and duration.
 
 ```toml
 [dependencies]
-neuma = "0.1"
+neuma = { git = "https://github.com/orthodoxwest/neuma" }
 ```
 
 ```rust
-use neuma::Chant;
+use neuma::{Chant, ChantOptions, Hyphens};
 
-let gabc = "name: Regina caeli;\nmode: 6;\n%%\n\
-    (c4) RE(f)gí(g)na(h) cae(hj)li,(h) lae(ghg)tá(fe)re,(f.) (;) al(f)le(g)lú(hg)ia.(g.) (::)";
+let options = ChantOptions::default()
+    .with_hyphens(Hyphens::EverySyllable)
+    .with_phrase_lines(true);
+let chant = Chant::with_options("(c4) Al(f)le(gf)lú(gh)ia.(g.) (::)", options);
+assert!(chant.diagnostics().is_empty());
 
-// Parsing never fails: problems come back as diagnostics.
-let chant = Chant::new(gabc); // engraved once; keep it, share it: it is Send + Sync
-for d in chant.diagnostics() {
-    eprintln!("{d}");
+for width in [360.0, 720.0] {
+    let layout = chant.layout(width);
+    assert!(layout.svg().starts_with("<svg"));
+    let first = &layout.timeline().notes[0];
+    assert_eq!(layout.note_at(first.cx, first.cy), Some(first.id));
 }
-
-// Lay out at any width: cheap enough for every resize. A layout is an owned value.
-let layout = chant.layout(720.0);
-let svg = layout.svg(); // lyrics set in EB Garamond
-let timeline = layout.timeline(); // where and when each note is
-assert!(svg.starts_with("<svg") && timeline.notes.len() == 17);
-let first = &timeline.notes[0];
-assert_eq!(layout.note_at(first.cx, first.cy), Some(first.id)); // hit tests, per layout
 ```
 
-The [API documentation](https://docs.rs/neuma) covers the options, the display list, the
+## GABC and engraving
+
+Use `g@h` to fuse two notes or `@[gihg]` for a group. `<alt>…</alt>` sets text above
+the staff, `~` ties lyric syllables with an undertie and `<eu>…</eu>` keeps the ending
+together at its natural spacing. The default `Initial::Auto` reads `initial-style:`
+and falls back to one staff. A mid-line clef change gets a custos in the old clef
+when the upcoming pitch fits. See [GABC coverage](https://github.com/orthodoxwest/neuma/blob/main/docs/DESIGN.md#gabc-coverage)
+for note shapes, signs and placement modifiers.
+
+Run `cargo doc -p neuma --open` to explore the options, the display list, the
 coordinate system and the pipeline under `Chant`. Every diagnostic code is listed in
 [docs/diagnostics.md](https://github.com/orthodoxwest/neuma/blob/main/docs/diagnostics.md).
 
@@ -57,18 +57,19 @@ coordinate system and the pipeline under `Chant`. Every diagnostic code is liste
 | `svg` | yes | `Layout::svg` and the SVG writer |
 | `fonts` | yes | both built-in EB Garamond metrics tables (`font-google` and `font-garamond12`) |
 | `font-google` | through `fonts` | the table for the EB Garamond Google Fonts serves (about 45 KB) |
-| `font-garamond12` | through `fonts` | the table for the EB Garamond 12 release (about 12 KB) |
+| `font-garamond12` | through `fonts` | the table for the EB Garamond 12 release (about 24 KB) |
 | `json` | no | `neuma::json`: the outputs as the JSON the browser module and the CLI give |
 
-The crate has no dependencies. Without a metrics table lyrics are measured roughly; a table of
-your own, for another font, is built with
-[neuma-metrics](https://crates.io/crates/neuma-metrics).
+The crate has no dependencies. With one font feature, both font choices use that table.
+Without either, measurements are approximate unless you provide a `TextMeasure`.
+[neuma-metrics](https://github.com/orthodoxwest/neuma/tree/main/crates/neuma-metrics)
+builds an `NMET` v2 table for your own font. The renderer supplies the font itself.
 
 ## Related crates
 
-- [neuma-tones](https://crates.io/crates/neuma-tones): psalm tones, and English psalm text
+- [neuma-tones](https://github.com/orthodoxwest/neuma/tree/main/crates/neuma-tones): psalm tones, and English psalm text
   pointed automatically and set to them.
-- [neuma-cli](https://crates.io/crates/neuma-cli): the `neuma` command.
+- [neuma-cli](https://github.com/orthodoxwest/neuma/tree/main/crates/neuma-cli): the `neuma` command.
 - The browser module and the Swift and Kotlin bindings are built from the
   [repository](https://github.com/orthodoxwest/neuma/blob/main/README.md).
 

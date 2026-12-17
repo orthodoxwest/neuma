@@ -33,6 +33,10 @@ From the command line: `neuma psalm --tone 8.G psalm.txt | neuma render - > psal
 
 ## Pointing plain text
 
+The default `pointing` feature includes the stress dictionary, model and `point` function.
+With `default-features = false` you can still set and display hand-pointed text.
+Unmarked halves stay unpointed even when `auto_point` is enabled.
+
 ```rust
 use neuma_tones::{Tone, point};
 
@@ -47,7 +51,7 @@ assert_eq!(p.text, "O come, let us sing unto the · Lórd * let us heartily rejo
 `PsalmOptions::auto_point` is off), and reports one it is less than 80% sure of as `point::unsure`. A
 half with marks is kept as written, so correcting one half and pointing again keeps the fix.
 
-A flex looks for the last primary stress within the final five syllables before `†`,
+A one-accent flex looks for the last primary stress within the final five syllables before `†`,
 stopping at a clause break. If none is stressed, the last singable syllable takes the
 accent. In “no sácrifice †” the voice drops
 on the last two syllables. The flex appears first in the verse’s `halves` when present.
@@ -106,14 +110,18 @@ Unmarked half-verses are pointed for the tone, as `psalm` points them, and
 carries its place in the text (`span`) and in the tone (`part`, `role`, `accent`), for a tap
 or a highlight that follows the singing; in a flex, `flex_drop` marks the syllables the voice
 drops on, which a psalter prints in italic. `update(text)` points new text for the same tone.
-The verse as printed is the pointed text as `point` writes it, without the verse number and
-the rubrics' brackets. The space between a `·` and its syllable, and before a `*`, `†` or
-held `–`, is U+00A0, and U+2060 (word joiner) follows each `–` and spelling hyphen, so a line
-never breaks between a mark and the syllable it belongs to, nor after "pre-". To search the
-text, read U+00A0 as a space and drop U+2060; pointed text reads both back. A renderer that
-draws characters without shaping the text (a simple PDF or canvas writer) should drop U+2060,
-which has no width but may come out as a missing-glyph box. Text copied from a display keeps
-the invisible U+2060, so a search of a copy for "blood-guiltiness" misses it. To sing the text again, keep `point`'s text rather than a copy of the display: the display leaves out the verse numbers and rubric brackets, and with `OutsideFlex` the acutes of a flex.
+
+### Display text and search
+
+Keep the text returned by `point` for editing or singing again. `PsalmDisplay` puts verse numbers in
+their own field and drops rubric brackets. `Accents::All` (default), `None` and
+`OutsideFlex` control which acutes appear in the display and GABC. The cadence stays
+the same.
+
+The display keeps marks with their syllables using U+00A0 (no-break space) and inserts
+U+2060 (word joiner) after held notes and spelling hyphens. Copied text retains both.
+For search, replace U+00A0 with a space and remove U+2060. Also remove U+2060 when
+drawing individual glyphs without shaping to avoid a missing-glyph box.
 
 ## Pointed text
 
@@ -140,9 +148,10 @@ preparatory syllables than the tone, or a two-accent cadence with one accent mar
 
 ## Tones
 
-`Tone::builtin()` holds the Solesmes tones with their usual endings (`1.D` … `8.c`),
-their solemn variants for the Gospel canticles (`1.D.solemn` … `8.c.solemn`), the
-tonus peregrinus (`per`) and the monastic tonus in directum (`dir`). For `6.F` the
+`Tone::builtin()` returns **66 built-in tones**. The 32 Solesmes settings (`1.D` … `8.c`)
+each have a `.solemn` variant for Gospel canticles, with a different mediant and the
+same tenor, flex and ending. The remaining two are tonus peregrinus (`per`) and monastic
+tonus in directum (`dir`), whose termination has no accent. For `6.F` the
 one-accent mediant follows alternate B on [page 116 of the Liber Usualis](https://media.musicasacra.com/pdf/liberusualis.pdf#page=228).
 Any syllables after the accent stay on A. `Tone::named` also takes `VIII.G`, `T8g`
 and `tone 8 G`. A tone of your own is a short block:
