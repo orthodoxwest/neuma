@@ -239,10 +239,27 @@ mod tests {
         assert_eq!(c.score(), &fresh.score);
         assert_eq!(c.setting_diagnostics(), fresh.diagnostics.as_slice());
         assert!(!c.set_options(ChantOptions::default()));
-        // Unpointed text: the setting's diagnostics come first.
-        assert!(c.update("Praise the Lord * all ye nations."));
-        #[cfg(feature = "pointing")]
-        assert!(c.setting_diagnostics().iter().any(|d| d.code == "point::unsure") || c.setting_diagnostics().is_empty());
+    }
+
+    #[test]
+    fn setting_diagnostics_come_first_after_an_edit() {
+        let mut c = PsalmChant::new(
+            "Lórd * Gód",
+            Tone::named("1.D").unwrap(),
+            &PsalmOptions::default(),
+            ChantOptions::default(),
+        );
+        assert!(c.update("Lord ! * God ?"));
+        let expected = if cfg!(feature = "pointing") {
+            "point::unsure"
+        } else {
+            "apply::no-accent"
+        };
+        assert!(
+            c.setting_diagnostics().iter().any(|d| d.code == expected),
+            "{:?}",
+            c.setting_diagnostics()
+        );
         assert!(c.diagnostics().starts_with(c.setting_diagnostics()));
     }
 }

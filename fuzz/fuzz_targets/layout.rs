@@ -4,7 +4,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use neuma::{Initial, LastLine, LayoutOptions, LyricFont, MetricsTable, StyleOptions};
+use neuma::{Hyphens, Initial, Item, LastLine, LayoutOptions, LyricFont, MetricsTable, ModeCase, StyleOptions};
 use std::sync::LazyLock;
 
 static METRICS: LazyLock<MetricsTable> =
@@ -33,7 +33,15 @@ fuzz_target!(|data: &[u8]| {
             0 => Initial::None,
             n => Initial::Lines(n),
         })
-        .with_annotation(tail(1) % 2 == 0);
+        .with_annotation(tail(1) % 2 == 0)
+        .with_phrase_lines(tail(9) & 1 != 0)
+        .with_hyphens(if tail(10) & 1 != 0 {
+            Hyphens::EverySyllable
+        } else {
+            Hyphens::GregorioTeX
+        })
+        .with_lyric_drop(f32::from(tail(11)) / 32.0)
+        .with_mode_case(if tail(12) & 1 != 0 { ModeCase::Upper } else { ModeCase::Lower });
     let parsed = neuma::parse(src);
     let engraving = parsed.score.engrave(&*METRICS, &style);
     for (w, k) in [(width(tail(2), tail(3)), 0), (width(tail(4), tail(5)), 1)] {
@@ -44,7 +52,15 @@ fuzz_target!(|data: &[u8]| {
         let layout = engraving.layout_with(w, &opts);
         let (lw, lh) = layout.size();
         assert!(lw.is_finite() && lh.is_finite(), "size {lw} x {lh} at {w}");
-        let _ = layout.display();
+        for item in layout.display().items {
+            let finite = match item {
+                Item::Glyph { x, y, scale, .. } => [x, y, scale].into_iter().all(f32::is_finite),
+                Item::Rect { x, y, w, h, .. } => [x, y, w, h].into_iter().all(f32::is_finite),
+                Item::Text { x, baseline, size, .. } => [x, baseline, size].into_iter().all(f32::is_finite),
+                _ => unreachable!(),
+            };
+            assert!(finite, "{item:?} at {w}");
+        }
         let timeline = layout.timeline();
         if let Some(n) = timeline.notes.first() {
             let _ = layout.note_at(n.cx, n.cy);

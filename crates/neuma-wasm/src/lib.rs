@@ -402,6 +402,10 @@ mod ffi;
 mod slab;
 
 #[cfg(test)]
+#[path = "../../neuma/tests/support/json.rs"]
+mod strict;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -423,9 +427,11 @@ mod tests {
         let opts = LayoutOptions::default();
         let (p, out) = c.layout(400.0, &opts, &SvgOptions::default(), SvgOutput::Whole, None);
         let (size, svg) = split(&out);
+        strict::check(size);
         assert!(size.starts_with(r#"{"width":400,"height":"#), "{size}");
         assert!(svg.starts_with("<svg"));
         let j = timeline_json(p.layout(), &Weights::default());
+        strict::check(&j);
         assert!(j.contains("\"kind\":\"mediant\"") && j.contains("\"kind\":\"double\""), "{j}");
         assert!(
             j.contains(r#""sourceStart":20,"sourceEnd":21,"sourceUtf16Start":20,"sourceUtf16End":21"#),
@@ -433,6 +439,7 @@ mod tests {
         );
         let n = &p.layout().timeline().notes[0];
         assert_eq!(p.layout().note_at(n.cx, n.cy), Some(0));
+        strict::check(&source_at_json(p.layout(), n.cx, n.cy));
     }
 
     #[test]
@@ -479,6 +486,7 @@ mod tests {
             "{}",
             c.diagnostics_json()
         );
+        strict::check(c.diagnostics_json());
         // `é` is two bytes and one UTF-16 unit.
         c.update("(c4) é(g) b(h)");
         assert_eq!(c.diagnostics_json(), "[]");
@@ -491,9 +499,11 @@ mod tests {
             b.starts_with(r#"[{"kind":"note","index":1,"start":13,"end":14,"utf16Start":12,"utf16End":13,"#),
             "{b}"
         );
+        strict::check(&b);
         assert_eq!(elements_at_json(layout, 13, false), b);
         assert_eq!(elements_at_json(layout, usize::MAX, false), elements_at_json(layout, 16, true));
         assert_eq!(source_at_json(layout, -5.0, -5.0), "null");
+        strict::check(c.summary_json());
         assert!(c.summary_json().contains("\"notes\":2"));
     }
 
@@ -522,25 +532,17 @@ mod tests {
             "{out}"
         );
         assert!(out.contains(r#"}]}],"diagnostics":[{"severity":"info""#), "{out}");
-        serde_check(&out);
+        strict::check(&out);
     }
 
-    /// The JSON is well formed: brackets balance outside strings.
-    #[cfg(feature = "tones")]
-    fn serde_check(json: &str) {
-        let (mut depth, mut in_str, mut esc) = (0i32, false, false);
-        for c in json.chars() {
-            match (in_str, esc, c) {
-                (true, true, _) => esc = false,
-                (true, false, '\\') => esc = true,
-                (true, false, '"') | (false, _, '"') => in_str = !in_str,
-                (false, _, '{' | '[') => depth += 1,
-                (false, _, '}' | ']') => depth -= 1,
-                _ => {}
-            }
-            assert!(depth >= 0);
-        }
-        assert_eq!((depth, in_str), (0, false));
+    #[test]
+    #[cfg(feature = "pointing")]
+    fn pointing_is_json() {
+        let text = "Lord ! * God ? [\"Sit.\"]";
+        let tone = neuma_tones::Tone::named("1.D").unwrap();
+        let mut out = String::new();
+        pointing_json(&mut out, &neuma_tones::point(text, tone), &Utf16Index::new(text));
+        strict::check(&out);
     }
 
     #[test]
@@ -557,6 +559,7 @@ mod tests {
             "{out}"
         );
         let mut c = Chant::from_psalm(text, tone, &neuma_tones::PsalmOptions::default(), ChantOptions::default());
+        strict::check(&out);
         assert_eq!(c.psalm_json().unwrap(), out);
         assert_eq!(c.source(), text);
         assert!(c.update("Bléssed is he * that cómeth, and is."));

@@ -68,9 +68,9 @@ reference it so the linker keeps its exports (`use neuma_mobile as _;`). Then ge
 bindings from the app's library in library mode: bindgen writes both crates' bindings, and
 the app ships one native library. The two crates must use the same UniFFI version.
 
-`crates/neuma-mobile/test.sh` runs one smoke test through each language it can on the
-machine: the Python bindings everywhere, Kotlin on the JVM, and Swift on macOS. CI runs all
-three.
+`crates/neuma-mobile/test.sh` runs every available smoke test by default. Pass `python`,
+`kotlin`, or `swift` to generate and test just that binding. Kotlin on the JVM needs
+`NEUMA_KOTLINC` and `NEUMA_JNA` set to the compiler and JNA jar. Swift runs on macOS.
 
 ## Use
 

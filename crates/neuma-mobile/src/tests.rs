@@ -153,11 +153,44 @@ fn lyric_fonts_follow_the_build_and_custom_tables_always_work() {
     let mut face = neuma::metrics::FaceMetrics::new(false, false, [0; 32], 0.8, 0.2);
     face.set_advance('y', 2.0);
     let table = neuma::MetricsTable { faces: vec![face] };
-    assert!(set_lyric_metrics(table.to_bytes()));
+    let bytes = table.to_bytes();
+    let measure = Arc::new(neuma::MetricsTable::from_bytes(&bytes).unwrap());
+    assert!(set_lyric_metrics(bytes));
     let custom = page(LyricFont::Custom);
     assert_ne!(custom, google);
     assert!(!set_lyric_metrics(vec![]));
     assert_eq!(page(LyricFont::Custom), custom);
+
+    // The table is global. Exercise phrase layout with that same table in this test
+    // so no other test can replace it between registration and layout.
+    let src = include_str!("../../neuma/tests/corpus/psalm-134.gabc");
+    let mobile = Chant::new(
+        src.into(),
+        ChantOptions {
+            font: Some(LyricFont::Custom),
+            phrase_lines: true,
+            every_hyphen: true,
+            lyric_drop: 2.7,
+            ..Default::default()
+        },
+    );
+    let core = neuma::Chant::with_options(
+        src,
+        neuma::ChantOptions::default()
+            .with_measure(measure)
+            .with_phrase_lines(true)
+            .with_hyphens(neuma::Hyphens::EverySyllable)
+            .with_lyric_drop(2.7),
+    );
+    for width in [180.0, 900.0] {
+        let layout = mobile.layout(width, options());
+        let page = layout.page();
+        let expected = core.layout(width);
+        assert_eq!(page.lines.len(), expected.line_count());
+        assert_eq!((page.width, page.height), expected.size());
+        assert_eq!(page.first_staff_top, expected.first_staff_top());
+        assert_eq!(timeline(&layout).notes.len(), expected.timeline().notes.len());
+    }
 }
 
 #[test]
@@ -235,16 +268,50 @@ fn record_defaults_match_the_engine() {
     #[cfg(all(feature = "font-garamond12", not(feature = "font-google")))]
     let engine = engine.with_font(neuma::LyricFont::Garamond12);
     assert_eq!(neuma::ChantOptions::from(ChantOptions::default()), engine);
-    assert_eq!(engine.style.lyric_size, 2.45);
-    assert_eq!(engine.style.initial, neuma::Initial::Lines(1));
-    assert!(engine.style.annotation);
+    assert_eq!(
+        ChantOptions::default(),
+        ChantOptions {
+            initial: 1,
+            annotation: true,
+            lyric_size: 2.45,
+            font: None,
+            every_hyphen: false,
+            initial_scale: 1.0,
+            initial_margin: 1.39,
+            short_last_staff: false,
+            phrase_lines: false,
+            lyric_drop: 3.3,
+            mode_case: None,
+        }
+    );
+    assert_eq!(
+        LayoutOptions::default(),
+        LayoutOptions {
+            scale: 6.0,
+            last_line: None,
+            max_lines: 0
+        }
+    );
     assert_eq!(
         neuma::LayoutOptions::from(LayoutOptions::default()),
         neuma::LayoutOptions::default()
     );
-    assert_eq!(neuma::LayoutOptions::default().scale, 6.0);
     #[cfg(feature = "tones")]
-    assert!(neuma_tones::PsalmOptions::default().auto_point && PsalmOptions::default().auto_point);
+    {
+        let options = PsalmOptions::default();
+        assert_eq!(
+            options,
+            PsalmOptions {
+                intone: None,
+                auto_point: true,
+                accents: None
+            }
+        );
+        assert_eq!(
+            psalm_options(options),
+            neuma_tones::PsalmOptions::default().with_auto_point(cfg!(feature = "pointing"))
+        );
+    }
 }
 
 #[test]
@@ -343,6 +410,15 @@ fn sets_psalms() {
 fn points_psalms() {
     let plain = "O come, let us sing unto the Lord * let us heartily rejoice in the strength of our salvation.";
     let p = point(plain.to_string(), "8.G".to_string()).unwrap();
+    let block = "name: custom\nclef: c4\nmediant: g h jr 'k jr j.\ntermination: jr i j 'h gr g.";
+    let custom = point_with_tone(plain.into(), block.into()).unwrap();
+    let tone = neuma_tones::Tone::parse(block).unwrap();
+    assert_eq!(custom.text, neuma_tones::point(plain, &tone).text);
+    assert_eq!(custom, p);
+    assert!(matches!(
+        point_with_tone(plain.into(), "name: x".into()),
+        Err(ToneError::Invalid { .. })
+    ));
     assert_eq!(p.halves.len(), 2);
     assert!(p.halves.iter().all(|h| !h.kept && h.confidence > 0.0 && h.confidence <= 1.0));
     assert_eq!(p.halves[1].part, VersePart::Termination);

@@ -45,12 +45,18 @@ jobs:
           echo "$GREGOBASE_SHA256  $RUNNER_TEMP/gregobase.sql" | sha256sum -c -
       - name: Extract the scores
         run: python3 -I tools/corpus/gregobase.py "$RUNNER_TEMP/gregobase.sql" "$RUNNER_TEMP/gregobase"
-      - run: cargo build --release -p neuma --example corpus
+      - run: cargo build --locked --release -p neuma --example corpus
       - name: Run the corpus
         run: >
           target/release/examples/corpus "$RUNNER_TEMP/gregobase"
           --baseline tools/corpus/gregobase-counts.tsv --counts counts.tsv --markdown report.md
           --max-ms 5000 --hang-secs 60
+      - name: Check diagnostic fixes and incremental edits on every score
+        env:
+          NEUMA_CORPUS: ${{ runner.temp }}/gregobase
+        run: |
+          cargo test --locked --release -p neuma --test diagnostics fixes_never_loop
+          cargo test --locked --release -p neuma --test incremental a_cached_engraving_and_layout_are_fresh_ones_across_a_corpus
       - name: Summarize
         if: always()
         run: if [ -f report.md ]; then cat report.md >> "$GITHUB_STEP_SUMMARY"; fi

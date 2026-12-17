@@ -79,6 +79,14 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "neuma",
+ "neuma-tones",
+]
+
+[[package]]
+name = "neuma-tones"
+version = "0.1.0"
+dependencies = [
+ "neuma",
 ]
 
 [[package]]

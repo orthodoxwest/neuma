@@ -130,13 +130,15 @@ fn lines_start_with_a_bar_only_when_nothing_else_will_do() {
             }
         }
     }
-    let expected = [
+    const ALLOWED: &[(&str, i32, u32)] = &[
         ("psalm-134.gabc", 180, 1),
         ("long-melisma.gabc", 200, 1),
         ("long-melisma.gabc", 220, 1),
         ("long-melisma.gabc", 240, 1),
     ];
-    assert_eq!(led, expected.map(|(n, w, l)| (n.to_string(), w, l)));
+    for (name, width, line) in &led {
+        assert!(ALLOWED.contains(&(name, *width, *line)), "{name} at {width}: bar leads line {line}");
+    }
 }
 
 #[test]

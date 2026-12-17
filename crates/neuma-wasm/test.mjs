@@ -1,5 +1,6 @@
 // Smoke test for dist/neuma.mjs under Node: `node crates/neuma-wasm/test.mjs`.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { init, Chant, DEFAULT_WEIGHTS, Page, engineStats, noteAtTime, point, psalm, psalmDisplay, setLayoutBudget, setLyricMetrics, summarize, toneLabel, toneNames } from "./dist/neuma.mjs";
 import { stripComments } from "./build.mjs";
@@ -689,9 +690,6 @@ assert.deepEqual(engineStats().budget, { current: 64, stale: 2 });
   assert.deepEqual([...new Set(declared)].sort(), Object.keys(await import("./dist/neuma.mjs")).sort());
 }
 
-assert.equal(DEFAULT_WEIGHTS.note, 1);
-console.log(`ok: ${notes.length} notes, ${wide.timeline().lines.length} lines at 900, ${narrow.timeline().lines.length} at 360`);
-
 // Custom lyric metrics: the EB Garamond 12 table set as the app's own spaces lyrics as that font
 // does, and a table that can't be read throws and keeps the last.
 {
@@ -699,7 +697,27 @@ console.log(`ok: ${notes.length} notes, ${wide.timeline().lines.length} lines at
   const at = (font) => new Chant(src, { initial: null, font }).layout(300).timeline().notes.map((n) => n.cx);
   const twelve = readFileSync(new URL("../neuma/fonts/eb-garamond-12.bin", import.meta.url));
   setLyricMetrics(twelve);
+
+  // Compare the browser's option bits and custom table with native neuma's JSON
+  // for the same score, including a width where entire phrases fit.
+  const phrases = new Chant(gabc, { phraseLines: true, font: "custom" });
+  for (const width of [180, 900]) {
+    const native = JSON.parse(execFileSync("cargo", [
+      "run", "--quiet", "--offline", "--locked", "-p", "neuma-cli", "--", "notes",
+      "--width", String(width), "--phrase-lines", "--metrics", "crates/neuma/fonts/eb-garamond-12.bin",
+    ], { cwd: new URL("../../", import.meta.url), input: gabc, encoding: "utf8" }));
+    const page = phrases.layout(width);
+    assert.equal(page.width, native.width);
+    assert.equal(page.height, native.height);
+    assert.equal(page.firstStaffTop, native.firstStaffTop);
+    assert.equal(page.timeline().lines.length, native.timeline.lines.length);
+    assert.equal(page.timeline().notes.length, native.timeline.notes.length);
+  }
+  phrases.free();
+
   assert.deepEqual(at("custom"), at("eb-garamond-12"));
   assert.throws(() => setLyricMetrics(new Uint8Array([1, 2, 3])), { code: "metrics" });
   assert.deepEqual(at("custom"), at("eb-garamond-12"));
 }
+
+console.log(`ok: ${notes.length} notes, ${wide.timeline().lines.length} lines at 900, ${narrow.timeline().lines.length} at 360`);

@@ -24,13 +24,15 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: cargo test -p neuma --no-default-features --locked
+      - run: cargo test -p neuma-tones --no-default-features --locked
       # Test mobile in isolation so workspace feature unification cannot mask missing gates.
-      - run: cargo clippy -p neuma-mobile --no-default-features --all-targets -- -D warnings
-      - run: cargo test -p neuma-mobile --no-default-features
-      - run: cargo test -p neuma-mobile --no-default-features --features tones,font-garamond12
-      - run: cargo doc --workspace --no-deps --all-features
+      - run: cargo clippy --locked -p neuma-mobile --no-default-features --all-targets -- -D warnings
+      - run: cargo test --locked -p neuma-mobile --no-default-features
+      - run: cargo test --locked -p neuma-mobile --no-default-features --features tones,font-garamond12
+      - run: cargo doc --locked --workspace --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
       # Each published crate carries the license files, and packages and builds on its own.
@@ -39,7 +41,7 @@ jobs:
           for crate in neuma neuma-tones neuma-metrics neuma-cli; do
             for file in LICENSE-APACHE LICENSE-MIT NOTICE; do cmp "$file" "crates/$crate/$file"; done
           done
-          cargo package --workspace --exclude neuma-mobile --exclude neuma-wasm --exclude readme-images
+          cargo package --locked --workspace --exclude neuma-mobile --exclude neuma-wasm --exclude readme-images
   # The oldest Rust the workspace supports: `rust-version` in Cargo.toml.
   msrv:
     runs-on: ubuntu-latest
@@ -81,7 +83,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: cargo build -p neuma-wasm --target wasm32-unknown-unknown --profile wasm
+      - run: cargo build --locked -p neuma-wasm --target wasm32-unknown-unknown --profile wasm
       - run: npm install --no-save binaryen@132.0.0 typescript@6.0.2
       - run: node crates/neuma-wasm/build.mjs node_modules/binaryen/bin/wasm-opt
       - name: Check the module's size
@@ -95,8 +97,8 @@ jobs:
       - run: node crates/neuma-wasm/test.mjs
       - run: node_modules/.bin/tsc -p crates/neuma-wasm/js
       # The parts a build can leave out still build without them.
-      - run: cargo clippy -p neuma-wasm --target wasm32-unknown-unknown --no-default-features -- -D warnings
-      - run: cargo clippy -p neuma-wasm --target wasm32-unknown-unknown --no-default-features --features tones,font-garamond12 -- -D warnings
+      - run: cargo clippy --locked -p neuma-wasm --target wasm32-unknown-unknown --no-default-features -- -D warnings
+      - run: cargo clippy --locked -p neuma-wasm --target wasm32-unknown-unknown --no-default-features --features tones,font-garamond12 -- -D warnings
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: neuma-browser
@@ -127,16 +129,27 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: cargo check -p neuma-mobile --target aarch64-linux-android --target x86_64-linux-android --target aarch64-apple-ios --target aarch64-apple-ios-sim
+      - run: cargo check --locked -p neuma-mobile --target aarch64-linux-android --target x86_64-linux-android --target aarch64-apple-ios --target aarch64-apple-ios-sim
+      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        id: mobile-tools
+        with:
+          path: |
+            ${{ runner.temp }}/kotlinc.zip
+            ${{ runner.temp }}/jna.jar
+          key: mobile-tools-${{ env.KOTLIN_VERSION }}-${{ env.JNA_VERSION }}
       - name: Fetch the Kotlin compiler and JNA
+        if: steps.mobile-tools.outputs.cache-hit != 'true'
         run: |
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/kotlinc.zip" \
             "https://github.com/JetBrains/kotlin/releases/download/v$KOTLIN_VERSION/kotlin-compiler-$KOTLIN_VERSION.zip"
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/jna.jar" \
             "https://repo1.maven.org/maven2/net/java/dev/jna/jna/$JNA_VERSION/jna-$JNA_VERSION.jar"
+      - name: Verify and unpack the tools
+        run: |
           printf '%s  %s\n' "$KOTLIN_SHA256" "$RUNNER_TEMP/kotlinc.zip" "$JNA_SHA256" "$RUNNER_TEMP/jna.jar" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$RUNNER_TEMP"
-      - run: crates/neuma-mobile/test.sh
+      - run: crates/neuma-mobile/test.sh python
+      - run: crates/neuma-mobile/test.sh kotlin
         env:
           NEUMA_KOTLINC: ${{ runner.temp }}/kotlinc/bin/kotlinc
           NEUMA_JNA: ${{ runner.temp }}/jna.jar
@@ -150,4 +163,4 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: crates/neuma-mobile/test.sh
+      - run: crates/neuma-mobile/test.sh swift

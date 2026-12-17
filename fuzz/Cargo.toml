@@ -11,6 +11,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 neuma = { path = "../crates/neuma" }
+neuma-tones = { path = "../crates/neuma-tones" }
 
 # Not part of the main workspace: cargo-fuzz needs nightly and sanitizer flags.
 [workspace]
@@ -33,6 +34,20 @@ bench = false
 [[bin]]
 name = "round_trip"
 path = "fuzz_targets/round_trip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "metrics"
+path = "fuzz_targets/metrics.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tones"
+path = "fuzz_targets/tones.rs"
 test = false
 doc = false
 bench = false
