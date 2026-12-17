@@ -9,8 +9,7 @@ that asks for a private contact and leaves out the details.
 
 A useful report has:
 
-- the input that triggers it (GABC, psalm text, a booklet file, or the options), shrunk if
-  you can;
+- the input that triggers it (GABC, psalm text, or the options), shrunk if you can;
 - where it runs: the Rust crates, the browser module, the mobile bindings or the `neuma`
   command, and the version or commit;
 - what happens: the panic message, how long it runs, how much memory it takes.
@@ -23,16 +22,16 @@ next release.
 
 neuma is built to read untrusted input. Apps and websites hand it GABC that users typed or
 pasted or that came from a public collection, so problems that input can cause are security
-problems. In scope, for any input through any public entry point (the `neuma`, `neuma-tones`
-and `neuma-book` APIs, the browser module, the mobile bindings and the command line):
+problems. In scope, for any input through any public entry point (the `neuma` and `neuma-tones`
+APIs, the browser module, the mobile bindings and the command line):
 
 - **A panic.** The parser and engraver report bad input as diagnostics and never panic. In the
   browser module a panic stops the engine, and every call throws until the page starts a new
   one with `init()`.
 - **A hang**, or time that grows much faster than the input: a short file that takes seconds.
-- **A blowup**: memory, layout or output (SVG, JSON, PDF) far out of proportion to the input.
+- **A blowup**: memory, layout or output (SVG or JSON) far out of proportion to the input.
 - **Escaping the output's context**: text from the input that ends up as markup or attributes
-  in the SVG, or breaks the JSON or PDF, rather than appearing as text.
+  in the SVG, or breaks the JSON, rather than appearing as text.
 - **Memory unsafety.** Apart from the browser module's exports, the crates have no `unsafe`
   code of their own: the compiler forbids it in the other crates, and denies it in the browser
   module and in the mobile bindings, whose FFI code UniFFI generates. A way to misuse the

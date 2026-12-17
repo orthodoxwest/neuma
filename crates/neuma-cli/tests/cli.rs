@@ -59,8 +59,6 @@ fn help_and_version_never_read_stdin() {
         &["psalm", "--help"],
         &["point", "--version"],
         &["tones", "--help"],
-        &["book", "--help"],
-        &["book", "--version"],
         // Help wins over a bad flag before it.
         &["render", "--width", "abc", "--help"],
         // Only the command's own flags take the next argument as their value.
@@ -104,8 +102,6 @@ fn unknown_commands_and_flags_are_usage_errors() {
         (&["--bogus"], "unknown option `--bogus`"),
         (&["render", "--bogus"], "render: unknown option `--bogus`"),
         (&["check", "-x"], "check: unknown option `-x`"),
-        (&["book", "-x"], "book: unknown option `-x`"),
-        (&["book", "a.book", "b.book"], "book: unexpected `b.book`"),
         // The layout options don't apply to check.
         (&["check", "--width", "500"], "check: unknown option `--width`"),
         (&["check", "--scale", "8"], "check: unknown option `--scale`"),
@@ -190,7 +186,7 @@ fn scale_has_a_lower_bound() {
     assert!(out.status.success(), "{}", stderr(&out));
 }
 
-/// `point` words an unsure half-verse as `psalm` and `book` do.
+/// `point` words an unsure half-verse as `psalm` does.
 #[test]
 fn point_words_unsure_pointing_as_psalm_does() {
     let text = "Blessed is the man that hath not walked in the counsel of the ungodly * nor stood in the way of sinners\n";
@@ -235,15 +231,6 @@ fn flags_without_a_value_are_usage_errors() {
     }
     for flag in ["--tone", "--tone-file", "--name", "--intone"] {
         let out = run(&["psalm", flag], "");
-        assert_eq!(out.status.code(), Some(2), "{flag}");
-        assert!(
-            stderr(&out).contains(&format!("neuma: {flag} needs a value")),
-            "{flag}: {}",
-            stderr(&out)
-        );
-    }
-    for flag in ["-o", "--svg"] {
-        let out = run(&["book", "a.book", flag], "");
         assert_eq!(out.status.code(), Some(2), "{flag}");
         assert!(
             stderr(&out).contains(&format!("neuma: {flag} needs a value")),

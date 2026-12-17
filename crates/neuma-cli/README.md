@@ -2,8 +2,7 @@
 
 The `neuma` command, for the [neuma](https://github.com/orthodoxwest/neuma) chant engine: it
 engraves [GABC](https://gregorio-project.github.io/gabc/) as SVG, checks scores, prints their
-timelines and library entries, sets English psalm text to the psalm tones, and typesets
-booklets as PDF.
+timelines and library entries, and sets English psalm text to the psalm tones.
 
 ```sh
 cargo install neuma-cli
@@ -20,11 +19,10 @@ neuma info FILE...                  one library entry per file, as JSON lines
 neuma tones                         the built-in psalm tones
 neuma point --tone TONE FILE        psalm text with pointing marks added
 neuma psalm --tone TONE FILE        psalm text set to a tone, as GABC
-neuma book FILE.book [-o OUT.pdf] [--svg DIR] [--text-as-paths]
 neuma --help | --version
 ```
 
-A file named `-` is stdin, and without a file every command but `tones` and `book` reads
+A file named `-` is stdin, and without a file every command but `tones` reads
 stdin, so commands chain: `neuma psalm --tone 8.G psalm.txt | neuma render - > psalm.svg`.
 `neuma COMMAND --help` lists a command's options.
 
@@ -39,8 +37,7 @@ alleluia.gabc:3:8: warning: gabc::hyphen-in-syllable: a hyphen at the end of a s
 
 The exit status is 1 when the input has errors and 2 for a usage error or a file that can't be
 read or written. Every diagnostic code is listed in
-[docs/diagnostics.md](https://github.com/orthodoxwest/neuma/blob/main/docs/diagnostics.md), and the `.book` format in
-[neuma-book's README](https://crates.io/crates/neuma-book).
+[docs/diagnostics.md](https://github.com/orthodoxwest/neuma/blob/main/docs/diagnostics.md).
 
 ## License
 

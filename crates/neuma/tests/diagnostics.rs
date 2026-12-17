@@ -52,8 +52,8 @@ fn every_code_is_documented() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let doc = fs::read_to_string(root.join("docs/diagnostics.md")).unwrap();
     let mut codes = Vec::new();
-    // Every crate: the engine, the psalm tones and booklets report diagnostics, and the
-    // bindings and command line name some codes.
+    // The engine and psalm tones report diagnostics. The bindings and command line
+    // also name some codes, so check every crate.
     for entry in fs::read_dir(root.join("crates")).unwrap() {
         codes_in(&entry.unwrap().path().join("src"), &mut codes);
     }

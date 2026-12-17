@@ -68,7 +68,6 @@ your own, for another font, is built with
 
 - [neuma-tones](https://crates.io/crates/neuma-tones): psalm tones, and English psalm text
   pointed automatically and set to them.
-- [neuma-book](https://crates.io/crates/neuma-book): booklets paginated into PDF and SVG pages.
 - [neuma-cli](https://crates.io/crates/neuma-cli): the `neuma` command.
 - The browser module and the Swift and Kotlin bindings are built from the
   [repository](https://github.com/orthodoxwest/neuma/blob/main/README.md).

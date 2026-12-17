@@ -8,17 +8,16 @@
 [GABC](https://gregorio-project.github.io/gabc/), the text format of the Gregorio project, and
 engraves square notation in Gregorio's style that reflows to any width. It gives you SVG, a
 renderer-neutral display list, and a timeline with the position, pitch and duration of every
-note. It also sets English psalm text to the psalm tones, pointing it automatically, and
-typesets whole booklets as PDF.
+note. It also points English psalm text automatically and sets it to the psalm tones.
 
 One Rust engine, with the same line breaks and coordinates on every platform:
 
 | Use it from | How |
 | --- | --- |
-| **Rust** | the `neuma` crate (plus `neuma-tones` and `neuma-book`) |
+| **Rust** | the `neuma` and `neuma-tones` crates |
 | **The browser** | one dependency-free ES module with the engine inlined as WebAssembly |
 | **iOS and Android** | Swift and Kotlin bindings generated with UniFFI |
-| **The command line** | `neuma render`, `check`, `notes`, `info`, `psalm`, `point` and `book` |
+| **The command line** | `neuma render`, `check`, `notes`, `info`, `tones`, `psalm` and `point` |
 
 It suits chant libraries and websites, daily office and hymnal apps, teaching and practice
 tools, editors, and print.
@@ -48,8 +47,6 @@ tools, editors, and print.
 - **Psalm tones from plain text.** Give it a psalm and a tone; it points each half-verse
   (marking the accents and the start of the cadence), says how sure it is, and sets it as
   chant.
-- **Print booklets.** A short text file lists scores, psalms, rubrics and readings; neuma
-  paginates them into a PDF and SVG pages.
 - **Library entries** without engraving: typed headers, mode, incipit, text for search, range
   and length.
 
@@ -330,43 +327,6 @@ In the browser it is `point(text, "8.G")`, `psalm(text, "8.G")`,
 (as in [examples/psalm.html](crates/neuma-wasm/examples/psalm.html)); on the command line,
 `neuma point --tone 8.G psalm.txt` and `neuma psalm --tone 8.G psalm.txt | neuma render -`.
 
-### Print booklets
-
-<p align="center">
-  <a href="docs/images/booklet.png"><img src="docs/images/booklet.png" width="100%" alt="Three A5 pages of the example Compline booklet: the title page with versicles and an antiphon, pointed psalms with their tone, and the Nunc dimittis sung to a tone verse by verse"></a>
-</p>
-
-`neuma book` sets the chant of a service on fixed-size pages, as a PDF to print and one SVG
-per page. The book is a plain text file:
-
-```text
-page: a5
-initial: 1
-
-title: Compline
-rubric: The Reader begins.
-text lines:
-    V/ O God, make speed to save us.
-    R/ O Lord, make haste to help us.
-heading: The Psalms
-score: have-mercy.gabc
-psalm tone=8.G gloria: psalm-4.txt
-heading: Nunc dimittis
-psalm tone=3.a intone=every set=chant gloria: nunc-dimittis.txt
-```
-
-```sh
-neuma book examples/compline/compline.book -o compline.pdf --svg pages/
-```
-
-Psalms can be printed pointed under their tone (as above), with the first verse in chant, or
-in chant throughout. Pages keep a heading or rubric with what follows and an antiphon with its
-psalm, and never leave one staff alone at a page break. The PDF embeds the text face, EB
-Garamond 12 when it is installed or any TrueType or OpenType font you name, so its text can
-be searched and copied; with no font it uses the standard Times faces every PDF viewer has. The whole example is in
-[examples/compline](examples/compline/compline.book); the format is in
-[crates/neuma-book](crates/neuma-book/README.md).
-
 ### iOS and Android
 
 [`neuma-mobile`](crates/neuma-mobile/README.md) wraps the engine with UniFFI. A `Chant` is
@@ -441,29 +401,24 @@ neuma info FILE...                  one library entry per file, as JSON lines
 neuma tones                         the built-in psalm tones
 neuma point --tone TONE FILE        psalm text with pointing marks added
 neuma psalm --tone TONE FILE        psalm text set to a tone, as GABC
-neuma book FILE.book|- [-o OUT.pdf] [--svg DIR] [--text-as-paths]
 neuma --help | --version
 ```
 
-A file named `-` is stdin, and without a file every command but `tones` and `book` reads
-stdin (`neuma book -` needs `-o`). `--` ends the options, for a file whose name starts with
-`-`. `--help` and `--version` answer without reading stdin, after any command. Each command
+A file named `-` is stdin, and without a file every command but `tones` reads stdin.
+Use `--` to end the options before a file whose name starts with `-`.
+`--help` and `--version` answer without reading stdin, after any command. Each command
 takes only its own options (`neuma COMMAND --help` lists them). An unknown command or option,
 an option without its value, or a width or scale out of range (a width above 0 and at most
 1000000, a scale from 0.01 to 1000) is an error.
 
 Diagnostics come one to a line as `FILE:LINE:COL: SEVERITY: CODE: MESSAGE`, with the fix, if
 there is one, on the next line: from `neuma check` on stdout, in order of position, and from
-`psalm`, `point` and `book` on stderr. `FILE` is `<stdin>` for stdin. In `neuma book` it is
-a piece's own file, or the book for text written in it; a problem with a whole piece, such as
-an unknown tone or a line past the margin, is at the piece's line in the book and names the
-piece: with `tone=9.Z` on line 40 of `examples/compline/compline.book`, `neuma book` reports
-``compline.book:40:1: error: book::psalm: piece 13 (psalm-4.txt): no psalm tone `9.Z`; `neuma
-tones` lists them``. Lines and columns count from 1, the column in
-characters (Unicode scalar values, so a tab or an accented letter is one), not counting a
-byte-order mark at the start of the file. The exit status is 1 when the input has errors and
-2 for a usage error or a file that can't be read or written; output to a reader that stops
-early, such as `head`, just ends.
+`psalm` and `point` on stderr. `FILE` is `<stdin>` for stdin. Lines and columns count
+from 1. Columns count Unicode scalar values, so a tab or an accented letter counts as one.
+A byte-order mark at the start of the file is ignored.
+
+The exit status is 1 when the input has errors and 2 for a usage error or a file that can't be
+read or written. Output to a reader that stops early, such as `head`, just ends.
 
 ```console
 $ cat alleluia.gabc
@@ -481,7 +436,6 @@ alleluia.gabc:3:8: warning: gabc::hyphen-in-syllable: a hyphen at the end of a s
 | --- | --- |
 | [`neuma`](crates/neuma) | The engine: GABC parser, engraving, layout, display list, SVG, timeline, source map and library entries. |
 | [`neuma-tones`](crates/neuma-tones/README.md) | Psalm tones, pointed-text markup, English syllabification and the automatic pointer. |
-| [`neuma-book`](crates/neuma-book/README.md) | Booklets: pagination, a PDF writer with font subsetting, and SVG pages. |
 | [`neuma-wasm`](crates/neuma-wasm/README.md) | The browser module `neuma.mjs` and its example editor. |
 | [`neuma-mobile`](crates/neuma-mobile/README.md) | UniFFI bindings for Swift and Kotlin. |
 | [`neuma-cli`](crates/neuma-cli) | The `neuma` command. |
@@ -537,8 +491,6 @@ neuma stands on the work of others ([NOTICE](NOTICE) has the details and license
 - [jgabc](https://github.com/bbloomf/jgabc) (public domain): the psalm tone formulas.
 - The [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict): lexical stress for
   the pointer.
-- Adobe's core-14 font metrics: widths of the standard Times faces, for booklets without a
-  font file.
 
 The images in this README are drawn by neuma itself; [tools/readme](tools/readme/README.md)
 regenerates them.

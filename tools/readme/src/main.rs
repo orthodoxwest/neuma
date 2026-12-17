@@ -10,13 +10,15 @@
 //! (GitHub shows SVG in `<img>`, which loads no fonts). Each image has a white background so
 //! it reads on light and dark pages alike. See `tools/readme/README.md` for the other images.
 
+mod font;
+
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use font::{FontFiles, Fonts, ITALIC, REGULAR, Seg};
 use neuma::{DisplayList, Engraving, Initial, Item, LayoutOptions, LyricFont, StyleOptions, TextRole};
-use neuma_book::font::{FontFiles, Fonts, ITALIC, REGULAR, Seg};
 use neuma_tones::{Accents, PsalmOptions, Tone, ToneRole, point};
 
 const INK: &str = "#1d1b18";
@@ -27,10 +29,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let out = PathBuf::from(args.next().unwrap_or_else(|| format!("{ROOT}/docs/images")));
     let font_dir = PathBuf::from(args.next().unwrap_or_else(|| "/usr/share/fonts/opentype/ebgaramond".into()));
-    let face = |style: &str| font_dir.join(format!("EBGaramond12-{style}.otf"));
-    let (regular, italic, bold) = (face("Regular"), face("Italic"), face("Bold"));
-    let files = FontFiles::load([Some(&regular), Some(&italic), Some(&bold), None])?;
-    let fonts = Fonts::new(&files);
+    let files = FontFiles::load(&font_dir)?;
+    let fonts = Fonts::new(&files)?;
     std::fs::create_dir_all(&out)?;
 
     let write = |name: &str, svg: String| -> std::io::Result<()> {
@@ -130,11 +130,11 @@ impl<'a> Canvas<'a> {
         }
         let mut at = x;
         for g in &run.glyphs {
-            self.glyphs.insert((run.face, g.id));
+            self.glyphs.insert((face, g.id));
             let _ = write!(
                 self.body,
                 r##"<use href="#t{}-{}" transform="translate({:.2} {:.2}) scale({:.3})"/>"##,
-                run.face,
+                face,
                 g.id,
                 at + g.dx * size,
                 baseline - g.dy * size,
@@ -147,7 +147,7 @@ impl<'a> Canvas<'a> {
     }
 
     fn width(&self, text: &str, face: usize, size: f32) -> f32 {
-        self.fonts.width(text, face, false) * size
+        self.fonts.width(text, face) * size
     }
 
     /// The finished document, `w` by `h`: on a white rounded card if `card`.
@@ -167,11 +167,9 @@ impl<'a> Canvas<'a> {
             }
         }
         for (f, g) in &self.glyphs {
-            if let Some(face) = self.fonts.face(*f) {
-                let segs = face.outline(*g);
-                if !segs.is_empty() {
-                    let _ = write!(out, r#"<path id="t{f}-{g}" d="{}"/>"#, seg_d(&segs));
-                }
+            let segs = self.fonts.face(*f).outline(*g);
+            if !segs.is_empty() {
+                let _ = write!(out, r#"<path id="t{f}-{g}" d="{}"/>"#, seg_d(&segs));
             }
         }
         out.push_str("</defs>");

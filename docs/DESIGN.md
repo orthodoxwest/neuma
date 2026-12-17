@@ -18,7 +18,7 @@ diagnostic code in [diagnostics.md](diagnostics.md).
 [Neumes and glyphs](#neumes-and-glyphs) · [Display list and SVG](#display-list-and-svg) ·
 [Lyrics and text measurement](#lyrics-and-text-measurement) · [Timeline](#timeline) ·
 [Source map and diagnostics](#source-map-and-diagnostics) ·
-[Psalm tones and pointing](#psalm-tones-and-pointing) · [Booklets](#booklets) ·
+[Psalm tones and pointing](#psalm-tones-and-pointing) ·
 [Bindings](#bindings) · [Testing](#testing) · [Open questions](#open-questions)
 
 ## Goals
@@ -56,7 +56,6 @@ than 4 gets a diagnostic and draws on four); rasterizing.
 | Practice and playback tools | The browser | SVG, the timeline (pitch, duration, position and source of each note) and `data-note` on the SVG's ink, to highlight what is sung. |
 | Chant libraries | Server or browser | Library entries (`summarize`) to list and search scores without engraving them, and previews (`max_lines`). |
 | Editors | The browser | Incremental update, diagnostics with fixes, the source map both ways, and SVG a line at a time. |
-| Print | The command line | `neuma book`: booklets as PDF and SVG pages. |
 
 ## Crates
 
@@ -68,13 +67,11 @@ crates/
   neuma-tones/     psalm tones: the pointed-text parser and writer, English syllabification,
                    the automatic pointer, settings (text and tone to a Score) and the pointed
                    psalter display. Depends on neuma.
-  neuma-book/      booklets: the .book format, composition, pagination, a PDF writer with font
-                   subsetting, and SVG pages. Depends on neuma, neuma-tones and rustybuzz.
   neuma-wasm/      the browser package: a thin wrapper over neuma::Chant behind a hand-written
                    C ABI, and the JavaScript glue (js/neuma.mjs) that build.mjs bundles with
                    the engine inlined.
   neuma-mobile/    UniFFI bindings for Swift and Kotlin, a thin wrapper over neuma::Chant.
-  neuma-cli/       the `neuma` command: render, check, notes, info, tones, point, psalm, book.
+  neuma-cli/       the `neuma` command: render, check, notes, info, tones, point, psalm.
   neuma-metrics/   builds the metrics tables lyrics are measured with, from font files
                    (rustybuzz); its examples measure text and look for collisions.
 tools/
@@ -85,7 +82,7 @@ fuzz/              cargo-fuzz targets: parse, layout, round_trip.
 ```
 
 The workspace uses edition 2024 and builds on Rust 1.95 and later (the workspace's
-`rust-version`, which a CI job tests on). `neuma`, `neuma-tones`, `neuma-book`,
+`rust-version`, which a CI job tests on). `neuma`, `neuma-tones`,
 `neuma-metrics` and `neuma-cli` carry crates.io metadata and their license files, and CI
 packages each on its own; `neuma-wasm` and `neuma-mobile` are built from the repository
 and not published as crates.
@@ -395,7 +392,7 @@ by the layout's clones.
 Parsing and engraving never fail. Each problem is a `Diagnostic` with a severity, a span, a
 stable code and, where exactly one edit makes sense, a `Fix` that replaces a span. Codes are
 stable and namespaced by stage (`gabc::`, `engrave::`, `text::`, `pointed::`, `apply::`,
-`point::`, `book::`); messages are prose for people and may change. A test checks that
+`point::`); messages are prose for people and may change. A test checks that
 [diagnostics.md](diagnostics.md) lists every code the source can emit, and another that
 every fix removes its diagnostic without losing notes.
 
@@ -429,17 +426,6 @@ text and a tone directly and needs no hand-written GABC.
   tone once as a line of notes (`Tone::gabc`, named by `Tone::label`) over the verses as text
   (`PsalmDisplay`), as styled runs with each syllable's place in the text and the tone.
 
-## Booklets
-
-`neuma-book` sets the chant of a service on fixed-size pages. A `.book` file lists settings
-and then pieces: titles, headings, rubrics, text, scores and psalms. Composition sets each
-piece into blocks (a staff line or a line of text each) with keep-together rules: a heading
-or rubric stays with what follows, an antiphon with its psalm, and no staff is left alone at
-a page break. Pagination adds running headers and page numbers. The PDF embeds and subsets
-the text face (EB Garamond 12 when installed, any TrueType or OpenType font named, or the
-standard Times faces), so its text can be searched and copied, and draws notation as paths;
-SVG pages can draw text as paths too.
-
 ## Bindings
 
 **Browser.** `neuma-wasm` exposes a `Chant` over a hand-written C ABI: strings cross as
@@ -469,12 +455,12 @@ package and the CLI print).
 
 **Command line.** `neuma-cli` renders SVG, checks files (diagnostics as
 `FILE:LINE:COL: SEVERITY: CODE: MESSAGE`, with fixes), prints the layout and timeline or a
-library entry as JSON, lists tones, points and sets psalms, and builds booklets.
+library entry as JSON, lists tones, and points and sets psalms.
 
 ## Testing
 
 - **Unit tests** in each module: the parser, every neume builder, alteration scopes,
-  vowel rules, the tone grammar, the pointer, pagination and the PDF writer.
+  vowel rules, the tone grammar and the pointer.
 - **Golden snapshots** (`crates/neuma/tests/golden`): 22 reference scores laid out
   at 360 and 720 units wide, compared as text display lists. An intended change rewrites
   them (`UPDATE_SNAPSHOTS=1`) and the diff is reviewed with rendered images.
@@ -497,4 +483,4 @@ library entry as JSON, lists tones, points and sets psalms, and builds booklets.
 
 1. Whether English choirs want vowel centering other than Gregorio's English rules.
 2. A core SVG mode that draws text as outlines, for exports that must look identical without
-   the font. `neuma-book` already does this for booklets (`text-as-paths: yes`).
+   the font. `tools/readme` already does this for the README images.
