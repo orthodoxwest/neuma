@@ -81,8 +81,9 @@ pub enum ModeCase {
 /// one; values the engine can't use keep their defaults.
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
 pub struct ChantOptions {
-    /// Drop-cap height in staves: 0 or less for none, at most 4.
-    #[uniffi(default = 1)]
+    /// Drop-cap height in staves, 0 or less for none, at most 4. The default
+    /// (`i32::MAX`) follows the score's initial-style or uses one staff.
+    #[uniffi(default = 2147483647)]
     pub initial: i32,
     /// Show the annotation (or the mode) above the initial.
     #[uniffi(default = true)]
@@ -126,7 +127,7 @@ pub struct ChantOptions {
 impl Default for ChantOptions {
     fn default() -> ChantOptions {
         ChantOptions {
-            initial: 1,
+            initial: i32::MAX,
             annotation: true,
             lyric_size: 2.45,
             font: None,
@@ -144,7 +145,11 @@ impl Default for ChantOptions {
 impl From<ChantOptions> for neuma::ChantOptions {
     fn from(o: ChantOptions) -> neuma::ChantOptions {
         let options = neuma::ChantOptions::default()
-            .with_initial(neuma::Initial::from_staves(o.initial.into()))
+            .with_initial(if o.initial == i32::MAX {
+                neuma::Initial::Auto
+            } else {
+                neuma::Initial::from_staves(o.initial.into())
+            })
             .with_annotation(o.annotation)
             .with_mode_case(match o.mode_case.unwrap_or_default() {
                 ModeCase::Lower => neuma::ModeCase::Lower,

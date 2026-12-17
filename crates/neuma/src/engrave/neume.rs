@@ -121,6 +121,10 @@ fn odd(p: i8) -> bool {
     p.rem_euclid(2) == 1
 }
 
+fn stem_height(p: i8) -> f32 {
+    if odd(p) { VIRGA_STEM_ON_LINE } else { VIRGA_STEM_IN_SPACE }
+}
+
 /// Whether an ictus left to its default goes above note `k` of a neume of `kind` (`notes`):
 /// GregorioTeX's rule, which sets it below the note unless a note drawn just under it is in
 /// the way, as for the upper note of a pes and the pes that ends a porrectus or a scandicus.
@@ -270,7 +274,10 @@ impl Splitter<'_> {
         match state {
             St::Unknown => unreachable!(),
             St::Punctum => {
-                if !plain(&cur) || small(&prev) {
+                if up && prev.quadratum && plain(&cur) {
+                    return self.create(Kind::PesQuassus, true, true);
+                }
+                if !plain(&cur) || small(&prev) || cur.quadratum {
                     let s = self.create(Kind::Punctum, false, true);
                     self.close_gap_if_rising(c);
                     s
@@ -424,7 +431,9 @@ pub(crate) fn split(notes: &mut [Note]) -> Vec<Split> {
     let mut state = St::Unknown;
     while s.cur < len {
         state = s.step(state);
-        if s.cur == len - 1 && state != St::Unknown {
+        // An explicit join ends the current glyph even when the two sides
+        // would otherwise classify as a single compound glyph.
+        if state != St::Unknown && (s.cur == len - 1 || s.notes[s.cur as usize + 1].fused) {
             state = s.create(state.kind(), true, true);
         }
         s.cur += 1;
@@ -650,6 +659,10 @@ impl Builder {
             note: Some(self.note_base + i as u32),
             through: None,
         });
+        if note.shape == NoteShape::OriscusScapus {
+            // The scapus descends on the left, clear of the following head.
+            self.stem(x, y, stem_height(note.position), Some(i));
+        }
         self.heads.push(Head {
             index: i,
             glyph: Some(glyph),
@@ -666,11 +679,7 @@ impl Builder {
     fn virga_at(&mut self, i: usize, note: &Note) -> &mut Self {
         self.note_at(i, note, G::PunctumQuadratum, true);
         let y = -(note.position as f32);
-        let h = if odd(note.position) {
-            VIRGA_STEM_ON_LINE
-        } else {
-            VIRGA_STEM_IN_SPACE
-        };
+        let h = stem_height(note.position);
         self.x -= STEM;
         let x = if note.shape == NoteShape::VirgaReversa {
             self.x - 1.0 + STEM
@@ -1049,7 +1058,9 @@ pub(crate) fn build(kind: Kind, notes: &[Note], next_position: Option<i8>, note_
         }
         Kind::PesQuassus => {
             let (lower, upper) = (&n[0], &n[1]);
-            let lg = if oriscus(lower) { G::OriscusAsc } else { G::PunctumQuadratum };
+            // The square pes has the same stepped heads and trailing stem
+            // as a pes quassus. A capital W keeps the quilisma for its foot.
+            let lg = if oriscus(lower) { G::OriscusAsc } else { first_glyph(lower) };
             b.note_at(0, lower, lg, true);
             if upper.position - lower.position == 1 {
                 b.virga_at(1, upper);
@@ -1294,13 +1305,14 @@ pub(crate) fn mora_placements(kind: Kind, n: &[Note]) -> Vec<Placement> {
 }
 
 /// A horizontal episema as [`add_markings`] places it, before neighbours are joined: the
-/// head it's over, its left edge and width, its center line, and its side.
+/// head it belongs to, its left edge and width, and its center line.
 struct Bar {
     hi: usize,
     x: f32,
     w: f32,
     y: f32,
-    below: bool,
+    small: bool,
+    no_bridge: bool,
     id: Option<u32>,
 }
 
@@ -1310,13 +1322,18 @@ pub(crate) fn add_markings(built: &mut Built, kind: Kind, notes: &[Note], note_b
     let episemata = episema_placements(kind, notes);
     let morae = mora_placements(kind, notes);
     let heads = built.heads.clone();
-    let mut bars: Vec<Bar> = Vec::new();
+    // Keep each side in head order so double episemata cannot interrupt either run.
+    let mut above_bars = Vec::new();
+    let mut below_bars = Vec::new();
     for (hi, h) in heads.iter().enumerate() {
         let note = &notes[h.index];
         let id = Some(note_base + h.index as u32);
         // Horizontal episema.
-        if note.episema.is_some() {
-            let below = episemata[h.index] == Placement::Below;
+        for e in note.episema.into_iter().chain(note.other_episema) {
+            let below = match e.placement {
+                Placement::Auto => episemata[h.index] == Placement::Below,
+                side => side == Placement::Below,
+            };
             let y = episema_y(h, below);
             let (mut x, mut w) = match h.glyph {
                 Some(G::Porrectus1 | G::Porrectus2 | G::Porrectus3 | G::Porrectus4) => (h.x, 1.0),
@@ -1334,13 +1351,26 @@ pub(crate) fn add_markings(built: &mut Built, kind: Kind, notes: &[Note], note_b
                 w *= SHORT_EPISEMA;
                 x += 0.25 * w;
             }
-            bars.push(Bar { hi, x, w, y, below, id });
+            if let Some(align) = e.small {
+                w *= 0.5;
+                x += f32::from(align.saturating_sub(3)) * w * 0.5;
+            }
+            let bars = if below { &mut below_bars } else { &mut above_bars };
+            bars.push(Bar {
+                hi,
+                x,
+                w,
+                y,
+                small: e.small.is_some(),
+                no_bridge: e.no_bridge,
+                id,
+            });
         }
         // Ictus (vertical episema).
         if let Some(p) = note.ictus {
             let above = p == Placement::Above;
             let sp = h.position + if above { 1 } else { -1 };
-            let epi_same = note.episema.is_some() && (episemata[h.index] == Placement::Above) == above;
+            let epi_same = note.other_episema.is_some() || note.episema.is_some() && (episemata[h.index] == Placement::Above) == above;
             let line_hit = odd(sp) && line_reaches(h.position, sp);
             let mut extra = 0.0;
             if h.glyph == Some(G::PunctumInclinatum) && !line_hit && !epi_same {
@@ -1399,33 +1429,39 @@ pub(crate) fn add_markings(built: &mut Built, kind: Kind, notes: &[Note], note_b
                 }
             }
             let even = !odd(h.position);
-            let voff = match morae[h.index] {
-                Placement::Above => {
-                    if even {
-                        -1.75
-                    } else {
-                        -0.75
-                    }
-                }
-                Placement::Below => {
-                    if even {
-                        1.75
-                    } else {
-                        0.75
-                    }
-                }
-                Placement::Auto => {
-                    if !even {
-                        -0.75
-                    } else if next_pos == Some(h.position - 1) {
-                        -0.25
-                    } else {
-                        0.0
-                    }
-                }
-            };
             for k in 0..note.morae {
-                let x = h.right() + hoff + mora.origin_x() + k as f32 * 0.6;
+                let side = if k == 0 {
+                    note.first_mora.unwrap_or(morae[h.index])
+                } else {
+                    morae[h.index]
+                };
+                let voff = match side {
+                    Placement::Above => {
+                        if even {
+                            -1.75
+                        } else {
+                            -0.75
+                        }
+                    }
+                    Placement::Below => {
+                        if even {
+                            1.75
+                        } else {
+                            0.75
+                        }
+                    }
+                    Placement::Auto => {
+                        if !even {
+                            -0.75
+                        } else if next_pos == Some(h.position - 1) {
+                            -0.25
+                        } else {
+                            0.0
+                        }
+                    }
+                };
+                let split = note.first_mora.is_some_and(|p| p != morae[h.index]);
+                let x = h.right() + hoff + mora.origin_x() + if split { 0.0 } else { k as f32 * 0.6 };
                 built.pieces.push(Piece {
                     mark: Mark::Glyph {
                         glyph: mora,
@@ -1439,68 +1475,8 @@ pub(crate) fn add_markings(built: &mut Built, kind: Kind, notes: &[Note], note_b
             }
         }
     }
-    // Episemata on neighbouring notes on the same side are drawn as one line at the height
-    // the outermost needs, as GregorioTeX joins them: `(h_g_)` draws one line over the
-    // clivis, not a line over each note at its own height. `_2` stops the line at its note.
-    // Each note keeps its own piece, run on to where the next one starts.
-    let inclinatum = |hi: usize| matches!(heads[hi].glyph, Some(G::PunctumInclinatum | G::PunctumInclinatumLiquescent));
-    let mut start = 0;
-    while start < bars.len() {
-        let mut end = start + 1;
-        while end < bars.len()
-            && bars[end].hi == bars[end - 1].hi + 1
-            && !notes[heads[bars[end - 1].hi].index].episema.is_some_and(|e| e.no_bridge)
-            && bars[end].below == bars[start].below
-            && !inclinatum(bars[end].hi)
-            && !inclinatum(bars[end - 1].hi)
-        {
-            end += 1;
-        }
-        let run = &mut bars[start..end];
-        let y = run
-            .iter()
-            .map(|b| b.y)
-            .fold(run[0].y, |a, y| if run[0].below { a.max(y) } else { a.min(y) });
-        for k in 0..run.len() {
-            // An ictus on the same side was set clear of the note's own episema; it moves out
-            // as far as the joined line does.
-            let moved = y - run[k].y;
-            if moved != 0.0 {
-                let side = if run[k].below {
-                    G::VerticalEpisemaBelow
-                } else {
-                    G::VerticalEpisemaAbove
-                };
-                for p in &mut built.pieces {
-                    if let Mark::Glyph { glyph, y: py, .. } = &mut p.mark
-                        && p.role == Ink::Ictus
-                        && p.note == run[k].id
-                        && *glyph == side
-                    {
-                        *py += moved;
-                    }
-                }
-            }
-            run[k].y = y;
-            if k + 1 < run.len() {
-                run[k].w = run[k].w.max(run[k + 1].x - run[k].x + EPISEMA_JOIN);
-            }
-        }
-        start = end;
-    }
-    for b in bars {
-        built.pieces.push(Piece {
-            mark: Mark::Rect {
-                x: b.x,
-                y: b.y - EPISEMA / 2.0,
-                w: b.w,
-                h: EPISEMA,
-            },
-            role: Ink::Episema,
-            note: b.id,
-            through: None,
-        });
-    }
+    draw_episemata(&mut built.pieces, &heads, above_bars, false);
+    draw_episemata(&mut built.pieces, &heads, below_bars, true);
     // Ledger lines, one per head that needs them, merged where heads share a line.
     let mut ledgers: Vec<(i8, f32, f32, u32)> = Vec::new();
     for h in &heads {
@@ -1534,6 +1510,68 @@ pub(crate) fn add_markings(built: &mut Built, kind: Kind, notes: &[Note], note_b
             },
             role: Ink::Ledger,
             note: Some(id),
+            through: None,
+        });
+    }
+}
+
+fn draw_episemata(pieces: &mut Vec<Piece>, heads: &[Head], mut bars: Vec<Bar>, below: bool) {
+    // Episemata on neighbouring notes on the same side are drawn as one line at the height
+    // the outermost needs, as GregorioTeX joins them: `(h_g_)` draws one line over the
+    // clivis, not a line over each note at its own height. `_2` stops the line at its note.
+    // Each note keeps its own piece, run on to where the next one starts.
+    let inclinatum = |hi: usize| matches!(heads[hi].glyph, Some(G::PunctumInclinatum | G::PunctumInclinatumLiquescent));
+    let mut start = 0;
+    while start < bars.len() {
+        let mut end = start + 1;
+        while end < bars.len()
+            && bars[end].hi == bars[end - 1].hi + 1
+            && !bars[end - 1].no_bridge
+            && !bars[end - 1].small
+            && !bars[end].small
+            && !inclinatum(bars[end].hi)
+            && !inclinatum(bars[end - 1].hi)
+        {
+            end += 1;
+        }
+        let run = &mut bars[start..end];
+        let y = run
+            .iter()
+            .map(|b| b.y)
+            .fold(run[0].y, |a, y| if below { a.max(y) } else { a.min(y) });
+        for k in 0..run.len() {
+            // An ictus on the same side was set clear of the note's own episema; it moves out
+            // as far as the joined line does.
+            let moved = y - run[k].y;
+            if moved != 0.0 {
+                let side = if below { G::VerticalEpisemaBelow } else { G::VerticalEpisemaAbove };
+                for p in pieces.iter_mut() {
+                    if let Mark::Glyph { glyph, y: py, .. } = &mut p.mark
+                        && p.role == Ink::Ictus
+                        && p.note == run[k].id
+                        && *glyph == side
+                    {
+                        *py += moved;
+                    }
+                }
+            }
+            run[k].y = y;
+            if k + 1 < run.len() {
+                run[k].w = run[k].w.max(run[k + 1].x - run[k].x + EPISEMA_JOIN);
+            }
+        }
+        start = end;
+    }
+    for b in bars {
+        pieces.push(Piece {
+            mark: Mark::Rect {
+                x: b.x,
+                y: b.y - EPISEMA / 2.0,
+                w: b.w,
+                h: EPISEMA,
+            },
+            role: Ink::Episema,
+            note: b.id,
             through: None,
         });
     }

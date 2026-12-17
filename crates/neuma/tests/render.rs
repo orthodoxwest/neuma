@@ -1385,3 +1385,116 @@ fn ledger_lines_stop_short_of_an_accidental() {
         .unwrap();
     assert!(ledger > accidental, "{ledger} {accidental}");
 }
+
+#[test]
+fn a_clef_change_announces_the_next_pitch_once_in_the_old_clef() {
+    let positions = |src: &str| {
+        let list = parse(src).score.engrave(&ApproxMeasure, &NO_INITIAL).layout(800.0).display();
+        list.items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Glyph {
+                    role: neuma::Ink::Custos,
+                    y,
+                    ..
+                } => {
+                    let line = list.lines.iter().find(|l| *y >= l.top && *y <= l.bottom).unwrap();
+                    Some(((line.staff - y) / list.staff_space).round() as i8)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(positions("(c4) a(g) (c3) b(f)"), [1]);
+    assert_eq!(positions("(c4) a(gc3f)"), [1]);
+    assert_eq!(positions("(c4) a(g) (f3) b(f)"), [-3]);
+    assert_eq!(positions("(c4) a(g) (f2) b(g)"), [0]);
+    assert_eq!(positions("(c3) a(g) (f1) b(g)"), [0]);
+    assert_eq!(positions("(c4) a(g) (f2) b(m)"), [6]);
+    assert_eq!(positions("(f3) a(g) (c4) b(f)"), [1]);
+    assert_eq!(positions("(c4) a(g) (z0) (c3) b(f)"), [1]);
+    assert_eq!(positions("(c4) a(g) (z) (c3) b(f)"), [1]);
+    for src in [
+        "(c4) (c3) a(g)",
+        "(c4) a(g) (Z-) (c3) b(f)",
+        "(c4) a(g) (f1) b(p)",
+        "(c4) a(g) (c3) b(l)",
+        "(c4) a(g) (c3) b(m)",
+        "(c4) a(g) (c3)",
+    ] {
+        assert!(positions(src).is_empty(), "{src}");
+    }
+}
+
+#[test]
+fn above_lines_text_clears_the_highest_mark_and_the_preceding_line() {
+    let src = "(c4) gyp(g) (z) <alt><i>gyp</i></alt>a(f) b(pr1_1) (::)";
+    let list = parse(src).score.engrave(&ApproxMeasure, &NO_INITIAL).layout(600.0).display();
+    let (baseline, size) = list
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::Text {
+                role: TextRole::Annotation,
+                baseline,
+                size,
+                runs,
+                syllable: Some(_),
+                ..
+            } => {
+                assert!(runs[0].style.italic);
+                assert_eq!(runs[0].text, "gyp");
+                Some((*baseline, *size))
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(baseline - 0.9 * size > list.lines[0].bottom);
+    let sign = list
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::Glyph {
+                role: neuma::Ink::Accent,
+                glyph,
+                y,
+                ..
+            } => Some(y + neuma::glyphs::GlyphId::from_id(*glyph).unwrap().ink().1 * list.staff_space),
+            _ => None,
+        })
+        .unwrap();
+    assert!(baseline + size * 0.25 < sign);
+}
+
+#[test]
+fn euouae_stays_together_at_natural_spacing_and_omits_the_preceding_custos() {
+    let src = "(c4) in(g) (z) <eu>E(h)u(g)o(h)u(h)a(g)e(g)</eu> (z) in(f)";
+    let eng = parse(src).score.engrave(&ApproxMeasure, &NO_INITIAL);
+    let gaps = |width| {
+        let layout = eng.layout(width);
+        let list = layout.display();
+        let notes = layout.timeline().notes;
+        assert_eq!(list.lines.len(), 3);
+        assert!(notes[1..7].iter().all(|n| n.line == 1));
+        let custodes: Vec<_> = list
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Glyph {
+                    role: neuma::Ink::Custos,
+                    y,
+                    ..
+                } => Some(*y),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(custodes.len(), 1);
+        assert!(custodes[0] > list.lines[1].top);
+        notes[1..7].windows(2).map(|w| w[1].cx - w[0].cx).collect::<Vec<_>>()
+    };
+    assert_eq!(gaps(250.0), gaps(800.0));
+    let src = "(c4) Gloria(g) Patri(g) et(g) Filio(g) <eu>E(h)u(g)o(h)u(h)a(g)e(g)</eu> (::)";
+    let notes = parse(src).score.engrave(&ApproxMeasure, &NO_INITIAL).layout(180.0).timeline().notes;
+    assert!(notes[4].line > 0);
+    assert!(notes[4..].iter().all(|n| n.line == notes[4].line));
+}

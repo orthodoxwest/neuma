@@ -1,4 +1,3 @@
-info[gabc::fusion] at 153..154: neume fusion isn't drawn yet; the notes are drawn unfused
 
 # width 360
 size 360.00 x 153.65, staff space 6.00
@@ -59,8 +58,8 @@ bar rect 51.52 93.47 0.77 18.00
 note PunctumQuadratum 64.94 111.47 n14
 note PunctumQuadratum 73.82 105.47 n15
 note PunctumQuadratum 84.38 111.47 n16
-stem rect 87.38 105.47 0.77 14.83 n17
 note PunctumQuadratum 90.38 105.47 n17
+stem rect 93.00 105.47 0.77 6.00 n18
 note PunctumQuadratum 96.38 111.47 n18
 Lyric 49.78 149.27 14.70 s22 "spa"
 note PunctumQuadratum 111.50 111.47 n19
@@ -130,8 +129,8 @@ bar rect 361.81 12.89 0.77 18.00
 note PunctumQuadratum 375.24 30.89 n14
 note PunctumQuadratum 384.12 24.89 n15
 note PunctumQuadratum 394.68 30.89 n16
-stem rect 397.68 24.89 0.77 14.83 n17
 note PunctumQuadratum 400.68 24.89 n17
+stem rect 403.30 24.89 0.77 6.00 n18
 note PunctumQuadratum 406.68 30.89 n18
 Lyric 360.08 68.69 14.70 s22 "spa"
 note PunctumQuadratum 421.80 30.89 n19

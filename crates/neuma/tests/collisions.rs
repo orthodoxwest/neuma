@@ -47,6 +47,15 @@ fn scores() -> Vec<(String, String)> {
         "tail over text".into(),
         "(c4) Qui(g) (z) est(g) (z) hic(g) (z) rex(g) (::z) Amen()".into(),
     ));
+    out.push((
+        "annotations and cautionaries".into(),
+        "initial-style: 2;\n%%\n(c4) Qui(g) gjpqy(h) (z) <alt><i>Hígh</i></alt>a(pr1_1) <alt>gyp</alt>b(mx?m) c(ay?a) d(g#?g) (c3) eli~son(a) (::)".into(),
+    ));
+    out.push((
+        "joined heads, signs and euouae".into(),
+        "(c4) a(g@gi@f) b(@[gihg]) c(goh@h) d(gqi) e(gWh) f(aO) g(g_0_1.0.1) h(h_3g_5) i(f_4) (z) <eu>E(h)u(g)o(h)u(h)a(g)e(g)</eu> (::)"
+            .into(),
+    ));
     out.sort();
     out
 }

@@ -277,14 +277,17 @@ const RISE: [u8; 623] = [
 ];
 
 /// Whether to set the score's first letter as a drop cap, and how many staves tall.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Initial {
+    /// Follow `initial-style` in the score, defaulting to one staff.
+    #[default]
+    Auto,
     /// No initial: the first syllable is set as the others are.
     None,
     /// The initial spans this many staves (at most 4, and no more than the layout has): its
     /// cap height runs from the top line of the first staff to the bottom line of the last.
-    /// `Lines(1)`, the default, stands on the first line's lyric baseline instead, as a
+    /// `Lines(1)` stands on the first line's lyric baseline instead, as a
     /// one-line initial does in Solesmes books: its cap height runs from the staff's top line
     /// down to the lyrics.
     Lines(u8),
@@ -299,12 +302,6 @@ impl Initial {
             ..=0 => Initial::None,
             n => Initial::Lines(n.min(i64::from(MAX_LINES)) as u8),
         }
-    }
-}
-
-impl Default for Initial {
-    fn default() -> Initial {
-        Initial::Lines(1)
     }
 }
 

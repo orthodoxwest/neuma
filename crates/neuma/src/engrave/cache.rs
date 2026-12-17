@@ -376,6 +376,7 @@ fn same_state(now: &Resume, was: &Resume, shift: Shift) -> bool {
         && now.alteration == was.alteration
         && now.pending_break == was.pending_break
         && now.nocustos == was.nocustos
+        && now.can_announce == was.can_announce
         && now.warned_face == was.warned_face
         && now.last_after == was.last_after
 }
@@ -388,6 +389,7 @@ fn restore(p: &mut Pass, r: &Resume, shift: Shift, d_word: isize) {
     p.e.pitch.alteration = r.alteration.clone();
     p.pending_break = r.pending_break;
     p.nocustos = r.nocustos;
+    p.can_announce = r.can_announce;
     p.warned_face = r.warned_face;
 }
 
@@ -408,6 +410,7 @@ fn moved_mark(r: &Resume, now: &Resume, was: &Resume, shift: Shift) -> Resume {
         alteration: r.alteration.clone(),
         pending_break: r.pending_break,
         nocustos: r.nocustos,
+        can_announce: r.can_announce,
         warned_face: r.warned_face,
         last_after: r.last_after,
     }

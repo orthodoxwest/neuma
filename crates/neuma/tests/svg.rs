@@ -137,7 +137,12 @@ fn whole_display_and_reused_parts_are_complete_svg_documents() {
             .with_prefix("a<&b")
             .with_font_family("face</style>&\u{ffff}"),
     ] {
-        for src in ["", "(c4) A(g) <i>\"&\0\u{ffff}é</i>(h) (::)", include_str!("corpus/psalm-134.gabc")] {
+        for src in [
+            "",
+            "(c4) A~b<alt><i>1 & 2</i></alt>(gx?g@h) (c3) c(gO) (::)",
+            "(c4) A(g) <i>\"&\0\u{ffff}é</i>(h) (::)",
+            include_str!("corpus/psalm-134.gabc"),
+        ] {
             let mut chant = Chant::new(src);
             let previous = chant.layout(220.0).svg_parts_with(&opts);
             if !src.is_empty() {

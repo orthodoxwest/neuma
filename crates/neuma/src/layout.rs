@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use crate::engrave::neume::STAFF_LINE;
 use crate::engrave::{
     Break, CAP_HEIGHT, Engraving, HYPHEN_TOP, InitialBox, Ink, LEDGER_GAP, Mark, Piece, STEM, Segment, SegmentInk, clef_pieces, clef_width,
-    custos_piece,
+    custos_piece, line_segments,
 };
 use crate::score::{Clef, CustosRule};
 use crate::source::{SourceMap, Utf16Index};
@@ -284,6 +284,8 @@ pub(crate) struct LineShape {
     pub bridges: Vec<(f32, f32, f32)>,
     /// The ink's top and bottom from the staff's center, the clef's and custos's counted.
     ink_top: f32,
+    /// Baseline of above-lines text relative to the staff center.
+    pub alt_baseline: f32,
     ink_bottom: f32,
     has_lyrics: bool,
     /// On a staffless line, the tallest letter's top above the baseline.
@@ -555,7 +557,7 @@ fn place(cur: &Cursor, seg: &Space, hyphen: f32, every_hyphen: bool, word_space:
             } else {
                 seg.space_before
             };
-            x = x.max(r + gap - l);
+            x = x.max(r + gap - l.min(seg.clef_left));
         }
         // The notes that start a line after a clef keep the same distance from it, whether
         // they have ledger lines or not; with no clef, their ledger lines start the line.
@@ -620,7 +622,9 @@ fn place(cur: &Cursor, seg: &Space, hyphen: f32, every_hyphen: bool, word_space:
             }
         }
     }
-    let weight = if !seg.first() {
+    let weight = if seg.fixed {
+        0.0
+    } else if !seg.first() {
         STRETCH_IN_SYLLABLE
     } else if touching {
         0.0
@@ -629,7 +633,9 @@ fn place(cur: &Cursor, seg: &Space, hyphen: f32, every_hyphen: bool, word_space:
     };
     // Nothing shrinks before a line's first text, which may sit right at the line's start.
     let at_bar = seg.first() && (seg.is_bar() || cur.after_bar) && cur.ink_right.is_some() && seg.ink().is_some();
-    let mut shrink = if seg.first() && seg.word_start() && !seg.is_bar() && !cur.after_bar && cur.lyric_right.is_some() {
+    let mut shrink = if seg.fixed {
+        0.0
+    } else if seg.first() && seg.word_start() && !seg.is_bar() && !cur.after_bar && cur.lyric_right.is_some() {
         SHRINK.min(word_space * SHRINK_OF_WORD_SPACE)
     } else if at_bar {
         BAR_SHRINK
@@ -724,6 +730,10 @@ struct Space {
     /// The text's left, width, lead and tail (see [`Text`]).
     text: [f32; 4],
     flags: u8,
+    /// An internal gap of an EUOUAE block.
+    fixed: bool,
+    /// Left edge including a leading custos when the clef is mid-line.
+    clef_left: f32,
     /// For a bar standing alone, the gap either side of it; else 0.
     bar_gap: f32,
 }
@@ -809,6 +819,8 @@ impl Space {
         let pair = |p: Option<(f32, f32)>| p.map_or([0.0; 2], |(a, b)| [a, b]);
         let t = seg.lyric.as_ref();
         Space {
+            fixed: false,
+            clef_left: seg.clef_custos.map_or(f32::INFINITY, |p| p.ink_box()[0]),
             ink: pair(seg.ink),
             spacing: pair(seg.spacing),
             space_before: seg.space_before,
@@ -838,6 +850,8 @@ impl PartialEq for Space {
     fn eq(&self, o: &Space) -> bool {
         let b = f32::to_bits;
         self.flags == o.flags
+            && self.fixed == o.fixed
+            && b(self.clef_left) == b(o.clef_left)
             && self.ink.map(b) == o.ink.map(b)
             && self.spacing.map(b) == o.spacing.map(b)
             && b(self.space_before) == b(o.space_before)
@@ -1135,6 +1149,9 @@ impl Engraving {
             Break::Forced { custos, .. } => custos,
             _ => CustosRule::Default,
         };
+        if !seg.euouae && self.segments.get(last + 1).is_some_and(|s| s.euouae) && rule != CustosRule::Force {
+            return None;
+        }
         if seg.suppress_custos || rule == CustosRule::Suppress {
             return None;
         }
@@ -1294,9 +1311,16 @@ impl Engraving {
                     Some(prev) => !matches!(self.segments[prev].after, Break::Forced { .. }),
                 };
                 let flag = |on: bool, f: u8| if on { f } else { 0 };
+                let mut space = Space::of(seg);
+                space.fixed = seg.euouae && k > 0 && self.segments[k - 1].euouae;
+                let inside = seg.euouae && self.segments.get(k + 1).is_some_and(|s| s.euouae);
                 Fit {
-                    space: Space::of(seg),
-                    after: seg.after,
+                    space,
+                    after: if inside && !matches!(seg.after, Break::Forced { .. }) {
+                        Break::Forbidden
+                    } else {
+                        seg.after
+                    },
                     start: self.start_x(k),
                     custos: closing.custos.unwrap_or(0.0),
                     cost: cost as f32,
@@ -1356,7 +1380,9 @@ impl Engraving {
         // The initial needs this line's clearance even when a later low note
         // lowers the score's lyrics farther.
         let low = HALF_STAFF + self.lyric_drop - clearance - tallest;
-        let segment_ink = segments.iter().zip(xs).flat_map(|(seg, &x)| seg.pieces.iter().map(move |p| (p, x)));
+        let segment_ink = line_segments(segments)
+            .zip(xs)
+            .flat_map(|((_, pieces), &x)| pieces.map(move |p| (p, x)));
         let inks: Vec<(f32, f32, f32)> = segment_ink
             .chain(others.iter().map(|p| (p, 0.0)))
             .filter_map(|(p, x)| {
@@ -1730,7 +1756,7 @@ impl Engraving {
             let total: f32 = trial.weights.iter().sum();
             let even = total <= 0.0;
             let per = (target - trial.natural) / if even { gaps as f32 } else { total };
-            if !even || per >= self.hyphen + HYPHEN_MIN_GAP {
+            if !even || (per >= self.hyphen + HYPHEN_MIN_GAP && !fits[first + 1..=last].iter().any(|f| f.space.fixed)) {
                 spread = even;
                 word_gap_stretch = per;
                 for (i, x) in xs.iter_mut().enumerate().skip(1) {
@@ -1798,12 +1824,24 @@ impl Engraving {
         // A clef rises above the staff: on the top line it must not be clipped, and on a
         // later one it must clear the descenders of the lyrics above.
         let clef_ink = set.clef.map(|c| clef_pieces(c, 0.0).0).unwrap_or_default();
-        let line_ink = self.segments[first..=last].iter().flat_map(|s| &s.pieces);
+        let line_ink = line_segments(&self.segments[first..=last]).flat_map(|(_, pieces)| pieces);
         // The custos counts too: one announcing a high note rises above the staff.
         for p in clef_ink.iter().chain(line_ink).chain(&custos_ink) {
             let (a, b) = p.y_extent();
             ink_top = ink_top.min(a);
             ink_bottom = ink_bottom.max(b);
+        }
+        let mut ascent = 0.0f32;
+        let mut descent = 0.0f32;
+        for seg in &self.segments[first..=last] {
+            if let Some(alt) = &seg.alt {
+                ascent = ascent.max(alt.ascent);
+                descent = descent.max(alt.descent);
+            }
+        }
+        let alt_baseline = ink_top - ANNOTATION_GAP - descent;
+        if ascent > 0.0 {
+            ink_top = alt_baseline - ascent;
         }
         let has_lyrics = self.segments[first..=last].iter().any(|s| s.lyric.is_some());
         let staffless = has_lyrics && first >= self.inkless_from;
@@ -1848,6 +1886,7 @@ impl Engraving {
             stretch: word_gap_stretch,
             bridges,
             ink_top,
+            alt_baseline,
             ink_bottom,
             has_lyrics,
             tops,
@@ -2235,15 +2274,19 @@ impl Engraving {
             {
                 let reach = init.before + column + INITIAL_GAP;
                 let clef_ink = clef.as_ref().map(|c| clef_pieces(c, 0.0).0).unwrap_or_default();
-                let seg_ink = self.segments[first..=last]
-                    .iter()
+                let seg_ink = line_segments(&self.segments[first..=last])
                     .zip(&shape.xs)
-                    .flat_map(|(s, &x)| s.pieces.iter().map(move |p| p.shifted(x)));
+                    .flat_map(|((_, pieces), &x)| pieces.map(move |p| p.shifted(x)));
+                let annotations = self.segments[first..=last].iter().zip(&shape.xs).filter_map(|(s, &x)| {
+                    let alt = s.alt.as_ref()?;
+                    (x + alt.ink_left < reach).then_some(shape.alt_baseline - alt.ascent)
+                });
                 let under = clef_ink
                     .into_iter()
                     .chain(seg_ink)
                     .filter(|p| p.ink_box()[0] < reach)
                     .map(|p| p.ink_box()[1])
+                    .chain(annotations)
                     .fold(if staffless { TEXT_LINE_GAP } else { -HALF_STAFF - STEM / 2.0 }, f32::min);
                 let tail = cap.baseline + init.depth_em * cap.size + INITIAL_TAIL_GAP;
                 let shift = tail - (staff + under);
@@ -2359,6 +2402,58 @@ mod tests {
         let x = eng.trial(&eng.fits(), 0, 0, start).xs[0];
         let (left, _) = eng.segments[0].ink.unwrap();
         assert!((x + left - start).abs() < 1e-6);
+    }
+
+    #[test]
+    fn italic_annotation_overhang_clears_the_initial_tail() {
+        let score = parse("(c4) Qui(g) (z) al(g)le(g)lu(g)ia(g) <alt><i>f</i></alt>b(g)").score;
+        let layout = |margin| {
+            score
+                .engrave(&ApproxMeasure, &StyleOptions::default().with_initial_margin(margin))
+                .layout(600.0)
+        };
+        // Move the initial until only the overhang of the italic f reaches under its tail.
+        let base = layout(0.0);
+        let alt = base.eng.segments.last().unwrap().alt.as_ref().unwrap();
+        let margin = base.lines[1].xs.last().unwrap() + (alt.left + alt.ink_left) / 2.0 - base.lines[0].indent;
+        assert!(margin > 0.0 && alt.ink_left < alt.left);
+        let placed = layout(margin);
+        let cap = placed.initial.as_ref().unwrap();
+        let tail = cap.baseline + placed.eng.initial.as_ref().unwrap().depth_em * cap.size;
+        let line = &placed.lines[1];
+        assert!(line.staff + line.alt_baseline - alt.ascent >= tail + INITIAL_TAIL_GAP - 1e-5);
+    }
+
+    #[test]
+    fn a_lyric_alone_before_a_clef_change_leaves_the_opening_clef_clear() {
+        let style = StyleOptions::default().with_initial(Initial::None);
+        let eng = parse("(c4) Alleluia(g) <nlba>*() (c3) b(f)</nlba>")
+            .score
+            .engrave(&ApproxMeasure, &style);
+        assert!(eng.segments[1].ink.is_none() && eng.segments[2].clef_custos.is_some());
+        let layout = eng.layout(88.0);
+        let line = &layout.lines[1];
+        assert_eq!((line.first, line.last), (1, 3));
+        let list = layout.display();
+        let mut right = 0.0;
+        let mut clefs = 0;
+        for item in &list.items {
+            if let crate::Item::Glyph {
+                glyph, x, y, scale, role, ..
+            } = item
+                && *y >= list.lines[1].top
+            {
+                assert_ne!(*role, Ink::Custos);
+                let (l, _, r, _) = crate::glyphs::GlyphId::from_id(*glyph).unwrap().ink();
+                let unit = scale * crate::glyphs::UNITS_PER_SPACE;
+                assert!(x + l * unit >= right);
+                if *role == Ink::Clef {
+                    right = x + r * unit;
+                    clefs += 1;
+                }
+            }
+        }
+        assert_eq!(clefs, 2);
     }
 
     #[test]

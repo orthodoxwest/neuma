@@ -7,7 +7,7 @@ use crate::diag::{Fix, Sink};
 use crate::score::{Lyric, LyricRun, TextStyle};
 
 /// Parses one syllable's text. `map` gives where its bytes are in the source, for spans.
-pub(super) fn parse(text: &str, map: &TextMap, state: &mut LyricState, sink: &mut Sink) -> Lyric {
+pub(super) fn parse(text: &str, map: &TextMap, state: &mut LyricState, sink: &mut Sink, mut alt: Option<&mut Lyric>) -> Lyric {
     let mut out = Builder::default();
     // Where text runs on to the syllable's end (an unended translation, `<` or verbatim tag),
     // so a closer appended there would be taken into it; and a style closer left without its
@@ -51,8 +51,7 @@ pub(super) fn parse(text: &str, map: &TextMap, state: &mut LyricState, sink: &mu
                 i = end;
             }
             '~' => {
-                sink.info(map.span(i, i + 1), "gabc::lyric-tie", "lyric ties are drawn as a space for now");
-                out.push(' ', style(state), false);
+                out.push('‿', style(state), state.elision > 0);
                 i += 1;
             }
             '<' => {
@@ -203,7 +202,23 @@ pub(super) fn parse(text: &str, map: &TextMap, state: &mut LyricState, sink: &mu
                     }
                     "alt" => {
                         let end = text[after..].find("</alt>").map_or(text.len(), |n| after + n);
-                        sink.info(map.span(i, end), "gabc::above-lines-text", "above-lines text isn't drawn yet");
+                        // Isolate the styles from the lyrics and allow only one level of
+                        // above-lines text, even with malformed or repeated openers.
+                        if let Some(alt) = alt.as_deref_mut() {
+                            let inner = TextMap {
+                                from: &map.from[after..end],
+                                base: map.at(after),
+                            };
+                            let text = parse(&text[after..end], &inner, &mut LyricState::default(), sink, None);
+                            for run in text.runs {
+                                match alt.runs.last_mut() {
+                                    Some(last) if last.style == run.style && last.consonant == run.consonant => {
+                                        last.text.push_str(&run.text)
+                                    }
+                                    _ => alt.runs.push(run),
+                                }
+                            }
+                        }
                         (end + "</alt>".len()).min(text.len())
                     }
                     _ => {

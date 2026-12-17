@@ -1,6 +1,6 @@
 //! The renderer-neutral display list: glyphs, rectangles and text runs in output units.
 
-use crate::engrave::{Ink, Mark, Piece, clef_pieces, custos_piece};
+use crate::engrave::{Ink, Mark, Piece, clef_pieces, custos_piece, line_segments};
 use crate::glyphs::UNITS_PER_SPACE;
 use crate::layout::{Layout, PlacedLine};
 use crate::score::{LyricRun, TextStyle};
@@ -19,7 +19,7 @@ pub enum TextRole {
     Hyphen,
     /// The drop-cap initial.
     Initial,
-    /// A line above the initial: an `annotation` header, or the mode.
+    /// A header or mode above the initial, or `<alt>` text above the staff.
     Annotation,
     /// A syllable's text set all in the rubric style (`<c>`), as directions are.
     Rubric,
@@ -262,10 +262,19 @@ impl Layout {
                 push(items, p, line.indent, staff, s, 0);
             }
         }
-        for (i, seg) in eng.segments[line.first..=line.last].iter().enumerate() {
-            let x = line.xs[i];
-            for p in &seg.pieces {
+        for ((seg, pieces), &x) in line_segments(&eng.segments[line.first..=line.last]).zip(&line.xs) {
+            for p in pieces {
                 push(items, p, x, staff, s, seg.note_base);
+            }
+            if let Some(alt) = &seg.alt {
+                items.push(Item::Text {
+                    x: (x + alt.left) * s,
+                    baseline: (staff + line.alt_baseline) * s,
+                    size: size * crate::engrave::ANNOTATION_RATIO,
+                    runs: runs(&alt.runs),
+                    role: TextRole::Annotation,
+                    syllable: Some(seg.syllable),
+                });
             }
             if let Some(t) = &seg.lyric
                 && t.lead_hyphen

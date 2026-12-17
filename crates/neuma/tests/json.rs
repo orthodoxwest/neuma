@@ -39,6 +39,7 @@ fn every_json_writer_emits_a_complete_value() {
         "",
         "name: \"Dó\" \\ 𝄞;\nmode: 8.G;\n%%\n(c4) Kŷ-(g)ri(hi) *() <i>e</i>(h.) (::) Amen()",
         "(c4) a\0\u{1f}(g) b(Q)",
+        "(c4) <alt><b>2.</b></alt>a~b(g@h) (c3) <eu>e(gx?gO)u(fWi_0_1.0.1)</eu> (::)",
         include_str!("corpus/psalm-134.gabc"),
     ] {
         let chant = Chant::new(src);

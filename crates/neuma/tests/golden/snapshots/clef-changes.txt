@@ -54,34 +54,36 @@ clef DoClef 0.00 101.97
 note PodatusLowerShort 18.00 125.97 n16
 note PodatusUpperShort 21.00 119.97 n17
 Lyric 0.78 157.77 14.70 s14 "quí"
-note PunctumQuadratum 42.82 131.97 n18
-Lyric 39.96 157.77 14.70 s15 "e"
-note PunctumQuadratum 59.24 131.97 n19
-mora Mora 62.36 131.97 n19
-Lyric 45.69 157.77 14.70 s16 "scam."
-bar rect 85.15 101.97 0.77 36.00
-clef DoClef 104.38 113.97
-note PunctumQuadratum 134.18 125.97 n20
-Lyric 111.58 157.77 14.70 s19 "Quó"
-note PunctumQuadratum 160.21 119.97 n21
-Lyric 150.65 157.77 14.70 s20 "ni"
-note PunctumQuadratum 185.03 113.97 n22
-Lyric 182.10 157.77 14.70 s21 "am"
-note PunctumQuadratum 223.75 113.97 n23
-Lyric 215.26 157.77 14.70 s22 "tu,"
-note PodatusLowerShort 261.59 113.97 n24
-note PodatusUpperShort 264.59 107.97 n25
-Lyric 246.86 157.77 14.70 s23 "Dó"
-note PunctumQuadratum 278.46 113.97 n26
-Lyric 265.22 157.77 14.70 s24 "mi"
-note PunctumQuadratum 303.72 119.97 n27
-Lyric 293.09 157.77 14.70 s25 "ne,"
-bar rect 323.86 95.97 0.77 12.00
+note PunctumQuadratum 40.97 131.97 n18
+Lyric 38.10 157.77 14.70 s15 "e"
+note PunctumQuadratum 57.39 131.97 n19
+mora Mora 60.51 131.97 n19
+Lyric 43.83 157.77 14.70 s16 "scam."
+bar rect 81.44 101.97 0.77 36.00
+custos CustosLong 98.81 113.97
+clef DoClef 109.09 113.97
+note PunctumQuadratum 137.04 125.97 n20
+Lyric 114.44 157.77 14.70 s19 "Quó"
+note PunctumQuadratum 161.22 119.97 n21
+Lyric 151.65 157.77 14.70 s20 "ni"
+note PunctumQuadratum 184.18 113.97 n22
+Lyric 181.25 157.77 14.70 s21 "am"
+note PunctumQuadratum 221.05 113.97 n23
+Lyric 212.56 157.77 14.70 s22 "tu,"
+note PodatusLowerShort 257.03 113.97 n24
+note PodatusUpperShort 260.03 107.97 n25
+Lyric 242.30 157.77 14.70 s23 "Dó"
+note PunctumQuadratum 273.90 113.97 n26
+Lyric 260.66 157.77 14.70 s24 "mi"
+note PunctumQuadratum 297.31 119.97 n27
+Lyric 286.68 157.77 14.70 s25 "ne,"
+bar rect 315.59 95.97 0.77 12.00
+custos CustosShort 331.65 131.97
 clef DoClef 341.78 101.97
 Hyphen 19.80 157.77 14.70 "-"
-Hyphen 137.82 157.77 14.70 "-"
-Hyphen 162.01 157.77 14.70 "-"
-Hyphen 280.26 157.77 14.70 "-"
+Hyphen 140.68 157.77 14.70 "-"
+Hyphen 163.02 157.77 14.70 "-"
+Hyphen 275.70 157.77 14.70 "-"
 custos CustosShort 357.38 119.97
 staff rect 0.00 182.25 360.00 0.60
 staff rect 0.00 194.25 360.00 0.60
@@ -126,24 +128,25 @@ Lyric 142.77 318.93 14.70 s41 "sti"
 note PunctumQuadratum 177.10 293.13 n41
 mora Mora 180.22 293.13 n41
 Lyric 162.79 318.93 14.70 s42 "me."
-clef FaClef 196.54 275.13
-note PunctumQuadratum 223.16 287.13 n42
-Lyric 218.08 318.93 14.70 s44 "Al"
-note PunctumQuadratum 242.20 281.13 n43
-Lyric 235.80 318.93 14.70 s45 "le"
-note PunctumQuadratum 258.22 275.13 n44
-Lyric 250.82 318.93 14.70 s46 "lú"
-note PunctumQuadratum 274.24 281.13 n45
-mora Mora 277.36 281.13 n45
-Lyric 267.71 318.93 14.70 s47 "ia."
-bar rect 291.34 263.13 0.77 36.00
-bar rect 296.67 263.13 0.77 36.00
+custos CustosLong 196.54 299.13
+clef FaClef 206.82 275.13
+note PunctumQuadratum 233.44 287.13 n42
+Lyric 228.36 318.93 14.70 s44 "Al"
+note PunctumQuadratum 252.48 281.13 n43
+Lyric 246.09 318.93 14.70 s45 "le"
+note PunctumQuadratum 268.50 275.13 n44
+Lyric 261.10 318.93 14.70 s46 "lú"
+note PunctumQuadratum 284.52 281.13 n45
+mora Mora 287.64 281.13 n45
+Lyric 277.99 318.93 14.70 s47 "ia."
+bar rect 301.62 263.13 0.77 36.00
+bar rect 306.95 263.13 0.77 36.00
 Hyphen 106.71 318.93 14.70 "-"
 Hyphen 124.80 318.93 14.70 "-"
 Hyphen 138.75 318.93 14.70 "-"
-Hyphen 231.78 318.93 14.70 "-"
-Hyphen 245.07 318.93 14.70 "-"
-Hyphen 262.09 318.93 14.70 "-"
+Hyphen 242.06 318.93 14.70 "-"
+Hyphen 255.35 318.93 14.70 "-"
+Hyphen 272.37 318.93 14.70 "-"
 Initial 8.34 77.19 85.85 s1 "I"
 Annotation 19.17 14.10 11.03 "iv"
 
@@ -159,69 +162,71 @@ staff rect 45.87 57.09 674.13 0.60
 clef DoClef 45.87 21.39
 note PunctumQuadratum 63.87 51.39 n0
 Lyric 59.99 77.19 14.70 s1 "n"
-note PodatusLowerShort 93.08 45.39 n1
-note PodatusUpperShort 96.08 39.39 n2
-Lyric 82.67 77.19 14.70 s2 "pa"
-note PunctumQuadratum 116.97 39.39 n3
-Lyric 108.27 77.19 14.70 s3 "ce"
-note PunctumQuadratum 142.83 39.39 n4
-Lyric 141.03 77.19 14.70 s4 "in"
-note PodatusLowerShort 169.12 39.39 n5
-note PodatusUpperShort 172.12 33.39 n6
-Lyric 167.32 77.19 14.70 s5 "id"
-note PunctumQuadratum 193.00 39.39 n7
-Lyric 191.20 77.19 14.70 s6 "í"
-stem rect 208.05 45.39 0.77 14.83 n8
-note PunctumQuadratum 211.05 45.39 n8
-note PunctumQuadratum 217.05 51.39 n9
-Lyric 194.80 77.19 14.70 s7 "psum"
-bar rect 237.58 27.39 0.77 24.00
-note PunctumQuadratum 260.23 45.39 n10
-Lyric 249.15 77.19 14.70 s9 "dór"
-note PunctumQuadratum 282.01 39.39 n11
-Lyric 268.77 77.19 14.70 s10 "mi"
-stem rect 302.90 39.39 0.77 8.83 n12
-note PunctumQuadratum 305.90 39.39 n12
-note PunctumQuadratum 311.90 45.39 n13
-Lyric 302.96 77.19 14.70 s11 "am"
-note PunctumQuadratum 338.05 51.39 n14
-Lyric 335.19 77.19 14.70 s12 "et"
-note PunctumQuadratum 368.23 51.39 n15
-Lyric 360.46 77.19 14.70 s13 "re"
-note PodatusLowerShort 388.32 45.39 n16
-note PodatusUpperShort 391.32 39.39 n17
-Lyric 371.10 77.19 14.70 s14 "quí"
-note PunctumQuadratum 412.20 51.39 n18
-Lyric 409.34 77.19 14.70 s15 "e"
-note PunctumQuadratum 428.62 51.39 n19
-mora Mora 431.74 51.39 n19
-Lyric 415.07 77.19 14.70 s16 "scam."
-bar rect 453.59 21.39 0.77 36.00
-clef DoClef 471.88 33.39
-note PunctumQuadratum 500.75 45.39 n20
-Lyric 478.14 77.19 14.70 s19 "Quó"
-note PunctumQuadratum 525.84 39.39 n21
-Lyric 516.28 77.19 14.70 s20 "ni"
-note PunctumQuadratum 549.72 33.39 n22
-Lyric 546.79 77.19 14.70 s21 "am"
-note PunctumQuadratum 587.50 33.39 n23
-Lyric 579.01 77.19 14.70 s22 "tu,"
-note PodatusLowerShort 624.40 33.39 n24
-note PodatusUpperShort 627.40 27.39 n25
-Lyric 609.68 77.19 14.70 s23 "Dó"
-note PunctumQuadratum 641.28 33.39 n26
-Lyric 628.04 77.19 14.70 s24 "mi"
-note PunctumQuadratum 665.60 39.39 n27
-Lyric 654.97 77.19 14.70 s25 "ne,"
-bar rect 684.80 15.39 0.77 12.00
+note PodatusLowerShort 92.11 45.39 n1
+note PodatusUpperShort 95.11 39.39 n2
+Lyric 81.70 77.19 14.70 s2 "pa"
+note PunctumQuadratum 115.03 39.39 n3
+Lyric 106.32 77.19 14.70 s3 "ce"
+note PunctumQuadratum 139.92 39.39 n4
+Lyric 138.12 77.19 14.70 s4 "in"
+note PodatusLowerShort 165.23 39.39 n5
+note PodatusUpperShort 168.23 33.39 n6
+Lyric 163.43 77.19 14.70 s5 "id"
+note PunctumQuadratum 188.14 39.39 n7
+Lyric 186.34 77.19 14.70 s6 "í"
+stem rect 203.20 45.39 0.77 14.83 n8
+note PunctumQuadratum 206.20 45.39 n8
+note PunctumQuadratum 212.20 51.39 n9
+Lyric 189.94 77.19 14.70 s7 "psum"
+bar rect 231.75 27.39 0.77 24.00
+note PunctumQuadratum 253.42 45.39 n10
+Lyric 242.35 77.19 14.70 s9 "dór"
+note PunctumQuadratum 275.21 39.39 n11
+Lyric 261.97 77.19 14.70 s10 "mi"
+stem rect 295.12 39.39 0.77 8.83 n12
+note PunctumQuadratum 298.12 39.39 n12
+note PunctumQuadratum 304.12 45.39 n13
+Lyric 295.19 77.19 14.70 s11 "am"
+note PunctumQuadratum 329.31 51.39 n14
+Lyric 326.44 77.19 14.70 s12 "et"
+note PunctumQuadratum 358.51 51.39 n15
+Lyric 350.74 77.19 14.70 s13 "re"
+note PodatusLowerShort 378.60 45.39 n16
+note PodatusUpperShort 381.60 39.39 n17
+Lyric 361.38 77.19 14.70 s14 "quí"
+note PunctumQuadratum 401.52 51.39 n18
+Lyric 398.65 77.19 14.70 s15 "e"
+note PunctumQuadratum 417.94 51.39 n19
+mora Mora 421.05 51.39 n19
+Lyric 404.38 77.19 14.70 s16 "scam."
+bar rect 441.93 21.39 0.77 36.00
+custos CustosLong 459.25 33.39
+clef DoClef 469.53 33.39
+note PunctumQuadratum 497.42 45.39 n20
+Lyric 474.82 77.19 14.70 s19 "Quó"
+note PunctumQuadratum 521.54 39.39 n21
+Lyric 511.98 77.19 14.70 s20 "ni"
+note PunctumQuadratum 544.46 33.39 n22
+Lyric 541.53 77.19 14.70 s21 "am"
+note PunctumQuadratum 581.27 33.39 n23
+Lyric 572.78 77.19 14.70 s22 "tu,"
+note PodatusLowerShort 617.19 33.39 n24
+note PodatusUpperShort 620.19 27.39 n25
+Lyric 602.47 77.19 14.70 s23 "Dó"
+note PunctumQuadratum 634.07 33.39 n26
+Lyric 620.83 77.19 14.70 s24 "mi"
+note PunctumQuadratum 657.42 39.39 n27
+Lyric 646.79 77.19 14.70 s25 "ne,"
+bar rect 675.65 15.39 0.77 12.00
+custos CustosShort 691.65 51.39
 clef DoClef 701.78 21.39
-Hyphen 95.87 77.19 14.70 "-"
-Hyphen 178.36 77.19 14.70 "-"
-Hyphen 283.81 77.19 14.70 "-"
-Hyphen 390.12 77.19 14.70 "-"
-Hyphen 504.38 77.19 14.70 "-"
-Hyphen 527.64 77.19 14.70 "-"
-Hyphen 643.08 77.19 14.70 "-"
+Hyphen 94.90 77.19 14.70 "-"
+Hyphen 174.47 77.19 14.70 "-"
+Hyphen 277.01 77.19 14.70 "-"
+Hyphen 380.40 77.19 14.70 "-"
+Hyphen 501.06 77.19 14.70 "-"
+Hyphen 523.35 77.19 14.70 "-"
+Hyphen 635.87 77.19 14.70 "-"
 custos CustosShort 717.38 39.39
 staff rect 0.00 101.67 720.00 0.60
 staff rect 0.00 113.67 720.00 0.60
@@ -266,23 +271,24 @@ Lyric 142.77 238.35 14.70 s41 "sti"
 note PunctumQuadratum 177.10 212.55 n41
 mora Mora 180.22 212.55 n41
 Lyric 162.79 238.35 14.70 s42 "me."
-clef FaClef 196.54 194.55
-note PunctumQuadratum 223.16 206.55 n42
-Lyric 218.08 238.35 14.70 s44 "Al"
-note PunctumQuadratum 242.20 200.55 n43
-Lyric 235.80 238.35 14.70 s45 "le"
-note PunctumQuadratum 258.22 194.55 n44
-Lyric 250.82 238.35 14.70 s46 "lú"
-note PunctumQuadratum 274.24 200.55 n45
-mora Mora 277.36 200.55 n45
-Lyric 267.71 238.35 14.70 s47 "ia."
-bar rect 291.34 182.55 0.77 36.00
-bar rect 296.67 182.55 0.77 36.00
+custos CustosLong 196.54 218.55
+clef FaClef 206.82 194.55
+note PunctumQuadratum 233.44 206.55 n42
+Lyric 228.36 238.35 14.70 s44 "Al"
+note PunctumQuadratum 252.48 200.55 n43
+Lyric 246.09 238.35 14.70 s45 "le"
+note PunctumQuadratum 268.50 194.55 n44
+Lyric 261.10 238.35 14.70 s46 "lú"
+note PunctumQuadratum 284.52 200.55 n45
+mora Mora 287.64 200.55 n45
+Lyric 277.99 238.35 14.70 s47 "ia."
+bar rect 301.62 182.55 0.77 36.00
+bar rect 306.95 182.55 0.77 36.00
 Hyphen 106.71 238.35 14.70 "-"
 Hyphen 124.80 238.35 14.70 "-"
 Hyphen 138.75 238.35 14.70 "-"
-Hyphen 231.78 238.35 14.70 "-"
-Hyphen 245.07 238.35 14.70 "-"
-Hyphen 262.09 238.35 14.70 "-"
+Hyphen 242.06 238.35 14.70 "-"
+Hyphen 255.35 238.35 14.70 "-"
+Hyphen 272.37 238.35 14.70 "-"
 Initial 8.34 77.19 85.85 s1 "I"
 Annotation 19.17 14.10 11.03 "iv"

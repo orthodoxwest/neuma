@@ -43,6 +43,13 @@ pub fn to_gabc(score: &Score) -> String {
             out.push_str(if syl.euouae { "<eu>" } else { "</eu>" });
             eu = syl.euouae;
         }
+        if !syl.alt.is_empty() {
+            out.push_str("<alt>");
+            let mut local = TextStyle::REGULAR;
+            write_lyric(&mut out, &syl.alt, &mut local);
+            close_style(&mut out, &mut local, TextStyle::REGULAR);
+            out.push_str("</alt>");
+        }
         write_lyric(&mut out, &syl.text, &mut style);
         out.push('(');
         for f in &syl.notation {
@@ -180,6 +187,7 @@ fn write_lyric(out: &mut String, lyric: &Lyric, style: &mut TextStyle) {
                 }
             } else {
                 match c {
+                    '‿' => out.push('~'),
                     '(' | ')' | '$' | '{' | '}' | '[' | ']' | '<' | '>' | '%' | '~' => {
                         out.push('$');
                         out.push(c);
@@ -241,6 +249,9 @@ fn write_figure(out: &mut String, f: &Figure) {
             let _ = write!(out, "{}", c.line);
         }
         Figure::Note(n) => {
+            if n.fused {
+                out.push('@');
+            }
             if n.initio_debilis {
                 out.push('-');
             }
@@ -281,7 +292,7 @@ fn write_figure(out: &mut String, f: &Figure) {
                 Liquescent::Augmented => out.push('<'),
                 Liquescent::Diminished => out.push('>'),
             }
-            if let Some(e) = n.episema {
+            for e in n.episema.into_iter().chain(n.other_episema) {
                 out.push('_');
                 out.push_str(placement_digit(e.placement));
                 if e.no_bridge {
@@ -299,6 +310,8 @@ fn write_figure(out: &mut String, f: &Figure) {
                 out.push('.');
                 if k + 1 == n.morae {
                     out.push_str(placement_digit(n.mora_placement));
+                } else if let Some(p) = n.first_mora {
+                    out.push_str(placement_digit(p));
                 }
             }
         }

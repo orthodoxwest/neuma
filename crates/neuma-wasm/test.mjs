@@ -54,6 +54,11 @@ assert.equal(noteAtTime(wide.timeline(), 1e9), null);
 const rest = wide.timeline().pauses.find((p) => p.duration > 0);
 assert.equal(noteAtTime(wide.timeline(), rest.start + rest.duration / 2), null, "silent in a pause");
 
+// Header defaults yield to an explicit one-staff initial.
+const noCap = "initial-style: 0;\n%%\n(c4) Amen(g)";
+assert.doesNotMatch(new Chant(noCap).layout(400).svg, /class="neuma-initial"/);
+assert.match(new Chant(noCap, { initial: 1 }).layout(400).svg, /class="neuma-initial"/);
+
 // Psalm marks pause by kind, and the half-verse counter turns at the mediant.
 const verse = new Chant("(c4) Di(h)xit(h) Dó(h)mi(h)nus(h) *(:) Dó(h)mi(g)no(h) me(h)o(g) †(,) se(g)de(h) (::)", { initial: 0 });
 const t = verse.layout(600).timeline();

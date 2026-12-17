@@ -37,7 +37,8 @@ const USAGE: &str = "usage: neuma render [LAYOUT] [--decorative] [--crisp-staff]
   LAYOUT options for render and notes
   --width PX        the column width in pixels, above 0 and at most 1000000 (default 800)
   --scale PX        pixels per staff space, from 0.01 to 1000 (default 6)
-  --initial LINES   drop-cap height in staves, 0 to 4; 0 for none (default 1)
+  --initial LINES   drop-cap height in staves, 0 to 4; 0 for none
+                    default auto follows initial-style, falling back to 1
   --max-lines N     keep only the first N lines, as broken for the whole score (an incipit);
                     0 keeps them all; a taller initial keeps its full size
   --font FONT       the EB Garamond the lyrics are measured for: google (Google Fonts,

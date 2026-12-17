@@ -371,7 +371,7 @@ export function noteAtTime(timeline, t) {
 }
 
 const CHANT_DEFAULTS = {
-  initial: 1,
+  initial: undefined,
   annotation: true,
   modeCase: "lower",
   lyricSize: 2.45,
@@ -394,7 +394,7 @@ function chantArgs(given, what) {
     annotation ? 1 : 0,
     lyricSize,
     oneOf("font", font, FONTS),
-    (everyHyphen ? 1 : 0) | (shortLastStaff ? 2 : 0) | (phraseLines ? 4 : 0) | (oneOf("modeCase", modeCase, ["lower", "upper"]) << 3),
+    (initial === undefined ? 16 : 0) | (everyHyphen ? 1 : 0) | (shortLastStaff ? 2 : 0) | (phraseLines ? 4 : 0) | (oneOf("modeCase", modeCase, ["lower", "upper"]) << 3),
     Number(initialScale),
     Number(initialMargin),
     Number(lyricDrop),
@@ -464,7 +464,7 @@ export class Chant {
    * @param {{ initial?: number, annotation?: boolean, modeCase?: "lower"|"upper", lyricSize?: number, font?: string,
    *   everyHyphen?: boolean, initialScale?: number, initialMargin?: number,
    *   shortLastStaff?: boolean, phraseLines?: boolean, lyricDrop?: number }} [options]
-   *   initial: drop-cap height in staves (0 for none, default 1). annotation: show the
+   *   initial: drop-cap height in staves (0 for none, default initial-style or 1). annotation: show the
    *   annotation or mode above it (default true). lyricSize: in staff spaces (default 2.45).
    *   font: which EB Garamond the page loads, "google" (Google Fonts, default) or
    *   "eb-garamond-12" (the EB Garamond 12 files), so lyrics are spaced for it; or "custom",

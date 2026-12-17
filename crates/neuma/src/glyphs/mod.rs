@@ -201,7 +201,7 @@ mod tests {
             );
             assert_eq!(d.matches('M').count(), g.subpaths() as usize, "{}", g.name());
         }
-        for id in [14, 15, 16, 17, 45, 46, 48, u16::MAX] {
+        for id in [14, 15, 16, 17, 45, 46, 50, u16::MAX] {
             assert!(glyph_outline(id).is_none());
         }
         assert_eq!(GlyphId::Flat.id(), 18);

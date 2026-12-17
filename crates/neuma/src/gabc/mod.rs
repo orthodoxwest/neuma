@@ -575,7 +575,8 @@ pub(crate) fn read_body(
                 };
                 lint_hyphens(&trimmed, &map, sink);
                 let nlba_before = st.lyric.nlba;
-                let lyric = lyric::parse(&trimmed, &map, &mut st.lyric, sink);
+                let mut alt = crate::score::Lyric::default();
+                let lyric = lyric::parse(&trimmed, &map, &mut st.lyric, sink, Some(&mut alt));
                 let notation = notes::parse(notes_src, start + i + 1, sink);
                 if unclosed {
                     let end = start + close;
@@ -594,6 +595,7 @@ pub(crate) fn read_body(
                 let end = if unclosed { close } else { (close + 1).min(body.len()) };
                 syllables.push(Syllable {
                     text: lyric,
+                    alt,
                     word_start,
                     notation,
                     span: syl_start..start + end,
@@ -652,7 +654,22 @@ pub(crate) fn read_body(
 /// last notes.
 fn end_body(src: &str, start: usize, mut st: BodyState, rest: Rest, sink: &mut Sink) {
     let body = &src[start..];
-    for tag in std::mem::take(&mut st.lyric.open) {
+    // Tags enclosing the last group of notes may close together after it.
+    let mut trailing = rest.text.trim();
+    while let Some((name, after)) = trailing.strip_prefix("</").and_then(|s| s.split_once('>')) {
+        match name {
+            "eu" if st.lyric.euouae => st.lyric.euouae = false,
+            "nlba" if st.lyric.nlba => st.lyric.nlba = false,
+            _ => {
+                let Some(k) = st.lyric.open.iter().rposition(|tag| tag.name == name) else {
+                    break;
+                };
+                st.lyric.open.remove(k);
+            }
+        }
+        trailing = after.trim_start();
+    }
+    for tag in st.lyric.open {
         sink.warn(
             tag.span,
             "gabc::unclosed-tag",
@@ -662,11 +679,11 @@ fn end_body(src: &str, start: usize, mut st: BodyState, rest: Rest, sink: &mut S
             sink.fix(fix);
         }
     }
-    if !rest.text.trim().is_empty() {
+    if !trailing.is_empty() {
         sink.warn(
             start + rest.text_start..start + body.len(),
             "gabc::trailing-text",
-            format!("text `{}` has no notes after it and is dropped", rest.text.trim()),
+            format!("text `{trailing}` has no notes after it and is dropped"),
         );
     }
 }

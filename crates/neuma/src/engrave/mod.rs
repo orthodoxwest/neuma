@@ -195,7 +195,7 @@ pub struct StyleOptions {
     /// Lyric font size, in staff spaces. The default, 2.45, is GregorioTeX's: 10 pt lyrics on
     /// its default staff.
     pub lyric_size: f32,
-    /// The drop-cap initial.
+    /// The drop-cap initial. By default the score's `initial-style` applies.
     pub initial: Initial,
     /// Show the `annotation` headers (or the mode) above the initial.
     pub annotation: bool,
@@ -349,6 +349,17 @@ impl LyricBox {
     }
 }
 
+/// Above-lines text, measured in staff spaces from the segment origin.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AltBox {
+    pub runs: Vec<LyricRun>,
+    pub left: f32,
+    /// Includes any overhang that must clear the initial's tail.
+    pub ink_left: f32,
+    pub ascent: f32,
+    pub descent: f32,
+}
+
 /// A notehead in a segment, for the note map.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct HeadBox {
@@ -409,6 +420,8 @@ pub(crate) struct SegmentInk {
     /// custos, which keeps clear of ledger lines too.
     pub spacing: Option<(f32, f32)>,
     pub lyric: Option<LyricBox>,
+    pub alt: Option<AltBox>,
+    pub euouae: bool,
     /// Space written before this segment inside its syllable (for segments after the first).
     pub space_before: f32,
     pub starts_with_clef: bool,
@@ -418,8 +431,8 @@ pub(crate) struct SegmentInk {
     /// It has bars, and all of them are virgulae, minimis bars or quarter bars, which
     /// GregorioTeX spaces closer than the others when they stand without text.
     pub light_bars: bool,
-    /// Position of the first note, for the custos that announces this segment.
-    pub first_note: Option<StaffPosition>,
+    /// A clef change at the segment start needs this only mid-line.
+    pub clef_custos: Option<Piece>,
 }
 
 impl std::ops::Deref for Segment {
@@ -445,6 +458,17 @@ impl Segment {
     pub(crate) fn bar(&self, b: u32) -> u32 {
         self.bar_base + b
     }
+}
+
+/// Include a clef-change custos only after the first ink on the line,
+/// matching the space reserved by the layout cursor's `ink_right`.
+pub(crate) fn line_segments(segments: &[Segment]) -> impl Iterator<Item = (&Segment, impl Iterator<Item = &Piece>)> {
+    let mut has_ink = false;
+    segments.iter().map(move |seg| {
+        let prefix = if has_ink { seg.clef_custos.as_ref() } else { None };
+        has_ink |= seg.ink.is_some();
+        (seg, prefix.into_iter().chain(&seg.pieces))
+    })
 }
 
 impl SegmentInk {
@@ -588,7 +612,7 @@ const WORD_SPACE: f32 = 0.48;
 /// A staff's height from its top line to its bottom line, in staff spaces.
 pub(crate) const STAFF_HEIGHT: f32 = 6.0;
 /// Annotation size relative to the lyrics.
-const ANNOTATION_RATIO: f32 = 0.75;
+pub(crate) const ANNOTATION_RATIO: f32 = 0.75;
 const DEFAULT_CLEF: Clef = Clef {
     kind: ClefKind::Do,
     line: 4,
@@ -787,8 +811,9 @@ struct Engraver<'a> {
     initial_clef: Option<Clef>,
     pauses: Vec<(u32, PauseKind)>,
     pause_segments: Vec<usize>,
-    /// Positions of every note in source order, for automatic custodes.
-    note_positions: Vec<StaffPosition>,
+    /// Staff position and diatonic steps from C4 in source order. A custos looks
+    /// through clef changes to the next note, even in a later syllable.
+    note_positions: Vec<(StaffPosition, i8)>,
 }
 
 /// The segment being built.
@@ -802,7 +827,7 @@ struct Open {
     starts_with_clef: bool,
     starts_with_bar: bool,
     light_bars: bool,
-    first_note: Option<StaffPosition>,
+    clef_custos: Option<Piece>,
     empty: bool,
 }
 
@@ -818,7 +843,7 @@ impl Open {
             starts_with_clef: false,
             starts_with_bar: false,
             light_bars: true,
-            first_note: None,
+            clef_custos: None,
             empty: true,
         }
     }
@@ -844,6 +869,9 @@ pub(crate) fn split_run(notes: &mut [Note], infos: &mut [NoteInfo]) -> Vec<neume
         if s.end - s.start >= 2 {
             let (a, b) = (s.end - 2, s.end - 1);
             if notes[b].morae == 2 && notes[a].morae == 0 && notes[a].position != notes[b].position {
+                if let Some(side) = notes[b].first_mora.take() {
+                    notes[a].mora_placement = side;
+                }
                 notes[a].morae = 1;
                 notes[b].morae = 1;
                 for k in [a, b] {
@@ -856,11 +884,16 @@ pub(crate) fn split_run(notes: &mut [Note], infos: &mut [NoteInfo]) -> Vec<neume
 }
 
 impl Engraver<'_> {
+    fn announce(&self, index: usize, clef: &Clef) -> Option<i8> {
+        let p = self.note_positions.get(index)?.1 + clef.c4_position();
+        (-6..=6).contains(&p).then_some(p)
+    }
+
     fn flush(&mut self, run: &mut Run, open: &mut Open, syllable: u32) {
         if run.notes.is_empty() {
             return;
         }
-        let next_note = self.note_positions.get(*run.ids.last().unwrap_or(&0) as usize + 1).copied();
+        let next_note = self.note_positions.get(*run.ids.last().unwrap_or(&0) as usize + 1).map(|n| n.0);
         let splits = split_run(&mut run.notes, &mut self.notes[run.ids[0] as usize..]);
         let mut x = open.advance(SYLLABLE_GAP);
         // The ink boxes (right, top, bottom) of the last neume's morae, which hang past its
@@ -881,6 +914,11 @@ impl Engraver<'_> {
                 }
             }
             let mut built = neume::build(s.kind, notes, next, base);
+            let fused = notes[0].fused && s.start > 0;
+            let seam = x;
+            if fused {
+                x -= neume::extent(&built.pieces).map_or(0.0, |p| p.0);
+            }
             neume::add_markings(&mut built, s.kind, notes, base);
             // A neume that follows a dotted note with no space, or only the narrow space within
             // a syllable, can cover the dot (`h.iv` with the `h` on a line, its dot raised into
@@ -895,6 +933,16 @@ impl Engraver<'_> {
                         .map(move |&(right, _, _)| right + MORA_CLEARANCE - (x + h.x))
                 })
                 .fold(0.0f32, f32::max);
+            // Only heads still touching after mora clearance share a connector.
+            if fused && push == 0.0 {
+                let a = run.notes[s.start - 1].position;
+                let b = notes[0].position;
+                if a != b {
+                    let mut join = rect(seam - STEM / 2.0, a.max(b), a.min(b), Ink::Stem);
+                    join.note = Some(base);
+                    open.pieces.push(join);
+                }
+            }
             x += push;
             morae.clear();
             for p in &built.pieces {
@@ -919,10 +967,7 @@ impl Engraver<'_> {
                     hit: [l + x, t, r + x, b],
                 });
             }
-            if open.first_note.is_none() {
-                open.first_note = notes.first().map(|n| n.position);
-            }
-            if k + 1 < splits.len() {
+            if k + 1 < splits.len() && !run.notes[s.end].fused {
                 x += built.width + s.trailing.unwrap_or(INTRA);
             } else {
                 x += built.width;
@@ -1000,11 +1045,13 @@ impl Engraver<'_> {
                 ink,
                 spacing,
                 lyric: None,
+                alt: None,
+                euouae: false,
                 space_before,
                 starts_with_clef,
                 starts_with_bar: open.starts_with_bar,
                 light_bars,
-                first_note: open.first_note,
+                clef_custos: open.clef_custos,
             }),
         });
         Some(self.segments.len() - 1)
@@ -1154,10 +1201,13 @@ impl Score {
                 format!("no vowel rules for `{lang}`; centering with the Latin rules"),
             );
         }
+        let mut origin = DEFAULT_CLEF.c4_position();
         for syl in &self.syllables {
             for f in &syl.notation {
-                if let Figure::Note(n) = f {
-                    e.note_positions.push(n.position);
+                match f {
+                    Figure::Clef(c) => origin = c.c4_position(),
+                    Figure::Note(n) => e.note_positions.push((n.position, n.position - origin)),
+                    _ => {}
                 }
             }
         }
@@ -1176,7 +1226,15 @@ impl Score {
                 .iter()
                 .all(|s| !s.notation.iter().any(|f| matches!(f, Figure::Note(_))))
         });
-        if let Initial::Lines(n) = style.initial
+        let setting = match style.initial {
+            Initial::Auto => match self.header.get("initial-style").map(str::trim) {
+                Some("0") => Initial::None,
+                Some("2") => Initial::Lines(2),
+                _ => Initial::Lines(1),
+            },
+            explicit => explicit,
+        };
+        if let Initial::Lines(n) = setting
             && n > 0
             && let Some(si) = first_texted
             && let Some((text, rest)) = initial::split_initial(&self.syllables[si].text)
@@ -1192,7 +1250,7 @@ impl Score {
                 let drop = if scale < 1.0 {
                     style.sanitized_lyric_drop()
                 } else {
-                    let lowest = e.note_positions.iter().copied().min().unwrap_or(0);
+                    let lowest = e.note_positions.iter().map(|n| n.0).min().unwrap_or(0);
                     crate::layout::text_drop(style.sanitized_lyric_drop(), lowest)
                 };
                 STAFF_HEIGHT + drop
@@ -1253,6 +1311,7 @@ impl Score {
             warned_face: false,
             pending_break: None,
             nocustos: false,
+            can_announce: false,
             marks: marks.then(|| Vec::with_capacity(self.syllables.len() + 1)),
         }
     }
@@ -1280,6 +1339,8 @@ struct Pass<'a> {
     /// A break written in a syllable of its own, for the next segment.
     pending_break: Option<Break>,
     nocustos: bool,
+    /// A note since the last break, custos or clef.
+    can_announce: bool,
     /// The state before each syllable and after the last, when kept for an [`EngraveCache`].
     marks: Option<Vec<Resume>>,
 }
@@ -1301,6 +1362,7 @@ struct Resume {
     alteration: Vec<(StaffPosition, i8)>,
     pending_break: Option<Break>,
     nocustos: bool,
+    can_announce: bool,
     warned_face: bool,
     /// What may happen after the last segment so far, which a later syllable may change.
     last_after: Option<Break>,
@@ -1322,6 +1384,7 @@ impl Pass<'_> {
             alteration: self.e.pitch.alteration.clone(),
             pending_break: self.pending_break,
             nocustos: self.nocustos,
+            can_announce: self.can_announce,
             warned_face: self.warned_face,
             last_after: self.e.segments.last().map(|s| s.after),
         }
@@ -1360,9 +1423,13 @@ impl Pass<'_> {
         let mut first_seg = true;
         let mut space_before = 0.0;
         let mut seg_ids: Vec<usize> = Vec::new();
-        let only_clef = syl.text.is_empty() && syl.notation.iter().all(|f| matches!(f, Figure::Clef(_) | Figure::Space(_)));
+        let only_clef =
+            syl.alt.is_empty() && syl.text.is_empty() && syl.notation.iter().all(|f| matches!(f, Figure::Clef(_) | Figure::Space(_)));
         let total_notes = syl.notation.iter().filter(|f| matches!(f, Figure::Note(_))).count();
-        let glued = syl.no_break_within || syl.no_break_before || score.syllables.get(si as usize + 1).is_some_and(|s| s.no_break_before);
+        let glued = syl.euouae
+            || syl.no_break_within
+            || syl.no_break_before
+            || score.syllables.get(si as usize + 1).is_some_and(|s| s.no_break_before);
         let mut notes_before = 0usize;
         // A break between note groups is allowed only inside a long melisma, away from its ends.
         let melisma_break = |notes_before: usize| {
@@ -1376,6 +1443,7 @@ impl Pass<'_> {
                     self.e.notes.push(self.e.pitch.note(si, n));
                     run.notes.push(n.clone());
                     run.ids.push(id);
+                    self.can_announce = true;
                     notes_before += 1;
                 }
                 Figure::Space(s) => {
@@ -1401,6 +1469,22 @@ impl Pass<'_> {
                 }
                 Figure::Clef(c) => {
                     self.e.flush(&mut run, &mut open, si);
+                    let old = &self.e.pitch.clef;
+                    if std::mem::take(&mut self.can_announce)
+                        && (old.kind, old.line, old.flat) != (c.kind, c.line, c.flat)
+                        && self.e.style.custos != CustosPolicy::Never
+                        && let Some(pos) = self.e.announce(self.e.notes.len(), old)
+                    {
+                        let (piece, w) = custos_piece(pos, 0.0);
+                        if open.empty {
+                            // The line breaker decides whether the clef opens a line.
+                            open.clef_custos = Some(piece.shifted(-w - SYLLABLE_GAP));
+                        } else {
+                            let x = open.advance(SYLLABLE_GAP);
+                            open.pieces.push(piece.shifted(x));
+                            open.x = x + w;
+                        }
+                    }
                     self.e.pitch.set_clef(c);
                     if self.e.initial_clef.is_none() && self.e.segments.is_empty() && only_clef {
                         self.e.initial_clef = Some(c.clone());
@@ -1427,9 +1511,23 @@ impl Pass<'_> {
                         AlterationKind::Sharp => G::Sharp,
                     };
                     let x = open.advance(SYLLABLE_GAP);
-                    let (piece, w) = ink_at(glyph, x, -(a.position as f32), Ink::Accidental, None);
+                    let y = -(a.position as f32);
+                    let (_, top, _, bottom) = glyph.ink();
+                    let center = y + f32::midpoint(top, bottom);
+                    let mut left = x;
+                    if a.parenthesized {
+                        let (piece, w) = ink_at(G::ParenLeft, left, center, Ink::Accidental, None);
+                        open.pieces.push(piece);
+                        left += w + KEY_FLAT_GAP;
+                    }
+                    let (piece, w) = ink_at(glyph, left, y, Ink::Accidental, None);
                     open.pieces.push(piece);
-                    open.x = x + w;
+                    open.x = left + w;
+                    if a.parenthesized {
+                        let (piece, w) = ink_at(G::ParenRight, open.x + KEY_FLAT_GAP, center, Ink::Accidental, None);
+                        open.pieces.push(piece);
+                        open.x += KEY_FLAT_GAP + w;
+                    }
                     open.gap.get_or_insert(ACCIDENTAL_GAP * 0.5);
                 }
                 Figure::Bar(b) => {
@@ -1471,7 +1569,8 @@ impl Pass<'_> {
                 }
                 Figure::Custos { position, .. } => {
                     self.e.flush(&mut run, &mut open, si);
-                    let pos = position.or_else(|| self.e.note_positions.get(self.e.notes.len()).copied());
+                    self.can_announce = false;
+                    let pos = position.or_else(|| self.e.announce(self.e.notes.len(), &self.e.pitch.clef));
                     if let Some(p) = pos {
                         let x = open.advance(SYLLABLE_GAP);
                         let (piece, w) = custos_piece(p, x);
@@ -1481,6 +1580,7 @@ impl Pass<'_> {
                 }
                 Figure::Break(b) => {
                     self.e.flush(&mut run, &mut open, si);
+                    self.can_announce = false;
                     let brk = Break::Forced {
                         justify: b.justify,
                         custos: b.custos,
@@ -1526,7 +1626,8 @@ impl Pass<'_> {
         if let Some(brk) = self.pending_break.take() {
             let k = seg_ids[0];
             // A syllable with text keeps its segment, and the break follows it.
-            let break_only = syl.text.is_empty()
+            let break_only = syl.alt.is_empty()
+                && syl.text.is_empty()
                 && syl
                     .notation
                     .iter()
@@ -1553,6 +1654,49 @@ impl Pass<'_> {
 
         // The lyric goes under the first segment, its vowel over the first note.
         self.lyric(score, si, syl, seg_ids[0], notes_from);
+        if syl.euouae {
+            for &k in &seg_ids {
+                self.e.segments[k].body_mut().euouae = true;
+            }
+        }
+        if !syl.alt.is_empty() {
+            self.above_lines(seg_ids[0], syl);
+        }
+    }
+
+    /// Reserve the annotation's width along with the notes. Its baseline
+    /// depends on the highest ink anywhere on the line, determined at layout.
+    fn above_lines(&mut self, k: usize, syl: &crate::score::Syllable) {
+        let runs = &syl.alt.runs;
+        let size = self.size * ANNOTATION_RATIO;
+        let mut width = 0.0;
+        let (mut ascent, mut descent) = (0.9f32, 0.25f32);
+        for r in runs {
+            let (a, d) = self.measure.vertical(r.style);
+            ascent = ascent.max(a);
+            descent = descent.max(d);
+            width += self.measure.advance(&r.text, r.style) * size;
+            if !self.measure.has_face(r.style) {
+                width += synthetic_face(self.measure, r, size, &mut self.e.sink, &mut self.warned_face, syl);
+            }
+        }
+        let seg = self.e.segments[k].body_mut();
+        let anchor = seg
+            .heads
+            .first()
+            .map_or_else(|| seg.ink.map_or(0.0, |(l, r)| (l + r) / 2.0), |h| h.x);
+        let left = anchor - width / 2.0;
+        let (lead, tail) = lyric_top::overhang(runs, size);
+        let widen = |(l, r): (f32, f32)| (l.min(left - lead), r.max(left + width + tail));
+        seg.ink = Some(widen(seg.ink.unwrap_or_default()));
+        seg.spacing = seg.spacing.map(widen);
+        seg.alt = Some(AltBox {
+            runs: runs.clone(),
+            left,
+            ink_left: left - lead,
+            ascent: ascent * size,
+            descent: descent * size,
+        });
     }
 
     /// Sets a syllable's lyric under segment `k`, its first, and gives its vowel to its notes
@@ -1716,13 +1860,18 @@ impl Pass<'_> {
         let e = self.e;
         let lowest = e.notes.iter().map(|n| n.position).min().unwrap_or(0);
         // Text after the last ink (a rubric after the final bar) draws no staff of its own.
-        let inkless_from = match e.segments.iter().rposition(|s| !s.pieces.is_empty()) {
+        let inkless_from = match e.segments.iter().rposition(|s| !s.pieces.is_empty() || s.alt.is_some()) {
             Some(k) => k + 1,
             None => e.segments.len(),
         };
         let mut next_note = vec![None; e.segments.len()];
+        let mut next = e.notes.len();
         for k in (0..e.segments.len().saturating_sub(1)).rev() {
-            next_note[k] = e.segments[k + 1].first_note.or(next_note[k + 1]);
+            let following = &e.segments[k + 1];
+            if following.has_notes() {
+                next = following.note_base as usize;
+            }
+            next_note[k] = e.announce(next, &e.segments[k].clef);
         }
         let engraving = Engraving {
             fits: Default::default(),
@@ -1872,7 +2021,9 @@ mod tests {
         let src = "(c4) A(g) b() c() (,) d(hi) e(j) (::) f() g()";
         let eng = crate::parse(src).score.engrave(&crate::ApproxMeasure, &StyleOptions::default());
         for k in 0..eng.segments.len() {
-            let scanned = eng.segments[k + 1..].iter().find_map(|s| s.first_note);
+            let scanned = eng.segments[k + 1..]
+                .iter()
+                .find_map(|s| s.heads.first().map(|h| eng.notes[s.note(h.note) as usize].position));
             assert_eq!(eng.next_note[k], scanned, "segment {k}");
         }
         assert!(eng.next_note.iter().any(Option::is_some) && eng.next_note.last() == Some(&None));
@@ -1891,6 +2042,152 @@ mod tests {
                 (s.note_base + p.note.unwrap_or(0), top, l, r)
             })
             .collect()
+    }
+
+    #[test]
+    fn fused_heads_meet_at_the_connector() {
+        for (notes, joins) in [("g@g", 0), ("g@h", 1), ("i@f", 1), ("@[ghig]", 3), ("go@g", 0), ("f@hr", 1)] {
+            let src = format!("(c4) a({notes})");
+            let heads = ink(&src, Ink::Note);
+            assert!(heads.len() >= 2);
+            for pair in heads.windows(2) {
+                assert!((pair[0].3 - pair[1].2).abs() < 0.001, "{notes}: {heads:?}");
+            }
+            let stems = ink(&src, Ink::Stem);
+            assert_eq!(stems.len(), joins, "{notes}");
+            for (id, _, l, r) in stems {
+                let edge = heads[id as usize].2;
+                assert!(l < edge && r > edge);
+            }
+        }
+    }
+
+    #[test]
+    fn a_mora_separating_fused_heads_leaves_no_connector() {
+        for notes in ["h.@i", "g.1@h", "h.0@g"] {
+            let src = format!("(c4) a({notes})");
+            let heads = ink(&src, Ink::Note);
+            let dot = ink(&src, Ink::Mora)[0];
+            assert!(heads[0].3 < dot.2 && dot.3 < heads[1].2, "{notes}");
+            assert!(ink(&src, Ink::Stem).is_empty(), "{notes}");
+        }
+    }
+
+    #[test]
+    fn quadratum_uses_a_stepped_square_pes() {
+        for (src, foot) in [("gqh", G::PunctumQuadratum), ("gWi", G::Quilisma)] {
+            let score = crate::parse(&format!("(c4) a({src})")).score;
+            let eng = score.engrave(&crate::ApproxMeasure, &StyleOptions::default());
+            let seg = &eng.segments[0];
+            assert!(matches!(seg.pieces[0].mark, Mark::Glyph { glyph, .. } if glyph == foot));
+            assert_eq!(last_glyph(src), G::PunctumQuadratum);
+            assert!(seg.heads[1].x > seg.heads[0].x + 0.8);
+            assert!(seg.pieces.iter().any(|p| p.role == Ink::Stem));
+        }
+        assert_eq!(last_glyph("gh"), G::PodatusUpperShort);
+    }
+
+    #[test]
+    fn scapus_adds_a_stem_in_both_orientations() {
+        for (notes, glyph) in [("gO0", G::OriscusDes), ("gO1", G::OriscusAsc)] {
+            assert_eq!(last_glyph(notes), glyph);
+            assert_eq!(ink(&format!("(c4) a({notes})"), Ink::Stem).len(), 1);
+        }
+        assert!(ink("(c4) a(go)", Ink::Stem).is_empty());
+    }
+
+    #[test]
+    fn small_episemata_align_and_do_not_join() {
+        for (digit, left) in [(3, 0.0), (4, 0.25), (5, 0.5)] {
+            let src = format!("(c4) a(g_{digit})");
+            let (_, _, l, r) = ink(&src, Ink::Episema)[0];
+            assert_eq!((l, r), (left, left + 0.5));
+            for pair in [format!("h_{digit}g_"), format!("h_g_{digit}")] {
+                let bars = ink(&format!("(c4) a({pair})"), Ink::Episema);
+                assert_ne!(bars[0].1, bars[1].1);
+            }
+        }
+    }
+
+    #[test]
+    fn both_sides_retain_their_marks() {
+        for src in ["(c4) a(g_0_1.0.1)", "(c4) a(g_1_0.1.0)"] {
+            for role in [Ink::Episema, Ink::Mora] {
+                let pair = ink(src, role);
+                assert_eq!(pair.len(), 2);
+                assert!(pair[0].1 * pair[1].1 < 0.0);
+                assert_eq!(pair[0].2, pair[1].2);
+            }
+        }
+    }
+
+    #[test]
+    fn cautionary_parentheses_clear_the_accidental_and_notes() {
+        for sign in ["x", "y", "#"] {
+            let src = format!("(c4) a(gg{sign}?g)");
+            let marks = ink(&src, Ink::Accidental);
+            let heads = ink(&src, Ink::Note);
+            assert_eq!(marks.len(), 3);
+            assert!(heads[0].3 < marks[0].2 && marks[2].3 < heads[1].2);
+            assert!(marks.windows(2).all(|w| w[0].3 < w[1].2));
+        }
+    }
+
+    #[test]
+    fn above_lines_text_centers_on_the_ink_without_noteheads() {
+        for notation in ["::", "c3"] {
+            let src = format!("(c4) <alt>Verse</alt>({notation})");
+            let eng = crate::parse(&src).score.engrave(&crate::ApproxMeasure, &StyleOptions::default());
+            let seg = &eng.segments[0];
+            let (l, r) = neume::extent(&seg.pieces).unwrap();
+            let left = seg.alt.as_ref().unwrap().left;
+            let width = crate::ApproxMeasure.advance("Verse", TextStyle::REGULAR) * eng.lyric_size * ANNOTATION_RATIO;
+            assert!((left + width / 2.0 - (l + r) / 2.0).abs() < 1e-5, "{notation}");
+        }
+    }
+
+    #[test]
+    fn initial_header_is_a_default() {
+        let lines = |value, style| {
+            let src = format!("initial-style: {value};\n%%\n(c4) A(g) (z) B(h)");
+            crate::parse(&src)
+                .score
+                .engrave(&crate::ApproxMeasure, &style)
+                .initial
+                .as_ref()
+                .map(|i| i.lines)
+        };
+        let mut score = crate::parse("(c4) A(g) (z) B(h)").score;
+        score.header.push("initial-style", " 2 ");
+        assert_eq!(
+            score
+                .engrave(&crate::ApproxMeasure, &StyleOptions::default())
+                .initial
+                .as_ref()
+                .unwrap()
+                .lines,
+            2
+        );
+        assert_eq!(lines(0, StyleOptions::default()), None);
+        assert_eq!(lines(1, StyleOptions::default()), Some(1));
+        assert_eq!(lines(2, StyleOptions::default()), Some(2));
+        assert_eq!(lines(0, StyleOptions::default().with_initial(Initial::Lines(1))), Some(1));
+        assert_eq!(lines(2, StyleOptions::default().with_initial(Initial::None)), None);
+    }
+
+    #[test]
+    fn double_episemata_bridge_each_side_independently() {
+        for (notes, above, below) in [("h_0_1g_0_1", 2, 2), ("h_0_1g_0", 1, 2), ("h_0_1g_1", 2, 1)] {
+            let bars = ink(&format!("(c4) a({notes})"), Ink::Episema);
+            for (under, count) in [(false, above), (true, below)] {
+                let side: Vec<_> = bars.iter().filter(|b| (b.1 > 0.0) == under).collect();
+                assert_eq!(side.len(), count, "{notes}: {bars:?}");
+                if count == 2 {
+                    assert_eq!(side[0].1, side[1].1, "{notes}");
+                    assert!(side[0].3 >= side[1].2, "{notes}");
+                }
+            }
+        }
     }
 
     #[test]
