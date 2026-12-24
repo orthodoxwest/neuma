@@ -133,7 +133,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: cargo check --locked -p neuma-mobile --target aarch64-linux-android --target x86_64-linux-android --target aarch64-apple-ios --target aarch64-apple-ios-sim
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: mobile-tools
         with:
           path: |
