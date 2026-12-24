@@ -1,0 +1,48 @@
+# RustSec advisories and yanked versions (deny.toml), once a day. A new advisory is published
+# against crates already in Cargo.lock, so it says nothing about the pull request that happens to be
+# open: it opens an issue here instead of failing them all. A pull request that changes the
+# dependencies is still held to the advisories of the day.
+name: Advisories
+on:
+  schedule:
+    - cron: "41 11 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Cargo.lock
+      - deny.toml
+      - .github/workflows/advisories.yml
+permissions:
+  contents: read
+concurrency:
+  group: advisories-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories
+  report:
+    needs: advisories
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      # One open issue at a time: while it stands, later failures say nothing more.
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The daily check of dependency advisories failed
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list --state open --limit 200 --json title --jq '[.[] | select(.title == env.TITLE)] | length')
+          if [ "$open" = 0 ]; then
+            gh issue create --title "$TITLE" --body "\`cargo deny check advisories\` failed: $RUN. If it names a crate, update it or add the advisory to deny.toml's ignore list with a reason, then close this."
+          fi
