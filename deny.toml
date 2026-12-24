@@ -1,5 +1,6 @@
-# cargo-deny's configuration (https://embarkstudios.github.io/cargo-deny/). CI runs
-# `cargo deny --all-features check`; run it locally after changing a dependency.
+# cargo-deny's configuration (https://embarkstudios.github.io/cargo-deny/). CI checks
+# licenses, bans and sources on every pull request, and advisories daily and when Cargo.lock changes;
+# run `cargo deny --all-features check` locally after changing a dependency.
 
 [graph]
 all-features = true
